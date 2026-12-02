@@ -1,5 +1,9 @@
 # 팀원 사용법
 
+현재 AGENTS.md가 ScreenSpot-Pro 샘플 단계로 지정하면 docs/screenspot-pro-pilot.md를 먼저 읽고
+별도 config의 fetch/prepare/init/plan/run/review 절차를 안내한다. 평가 역할 test를 유지하고
+GroundCUA join이나 시트 등록을 현재 단계의 절차로 안내하지 않는다.
+
 ## 브랜치의 현재 캠페인 확인
 
 `configs/groundcua-team20-campaign.json`이 있으면 현재 작업은 GroundCUA 8개 유형,

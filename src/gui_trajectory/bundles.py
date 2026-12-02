@@ -36,6 +36,7 @@ SOURCE_FILES = (
     "docs/dataset-adaptation.md",
     "docs/groundcua-pilot.md",
     "docs/groundcua-team-run.md",
+    "docs/screenspot-pro-pilot.md",
     "docs/github-distribution.md",
     "docs/usage-skill.md",
     "docs/shared-assignment.md",

@@ -153,6 +153,12 @@ CLI 실행 실패나 시간 초과 시 `result.json`의 `error.diagnostics`에 �
 
 ## 5. 다른 데이터셋 연결
 
+ScreenSpot-Pro는 [별도 샘플 안내](screenspot-pro-pilot.md)의
+`fetch-screenspot-pro --count 6 --seed 42`와 `prepare --adapter mapped`를 사용한다.
+원본 픽셀 xyxy와 img_size를 검증하며 역할은 test 또는 validation으로 제한한다.
+Windows/macOS/Linux의 icon/text를 균형 있게 선택하고 원본 이미지와 좌표를 유지한다.
+
+
 GroundCUA는 [별도 파일럿 안내](groundcua-pilot.md)에 따라
 `fetch-groundcua --count 8 --seed 42`와 `prepare --adapter mapped`를 사용한다.
 기존 bbox 기반 6개 유형과 functional_extra, spatial의 총 8개 유형을 지원한다.

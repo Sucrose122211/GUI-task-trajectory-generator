@@ -1,6 +1,11 @@
 # Repository workflow
 
-- This branch's active team run is GroundCUA: eight instruction files, 698,626 raw
+- This branch's active scope is the ScreenSpot-Pro sample pipeline. Read
+  docs/screenspot-pro-pilot.md. Preserve evaluation role test/validation; never
+  combine these records with training data. The authorized live sample is six
+  distinct screenshots, seed 42, Codex gpt-6.1-sol medium, sequential calls.
+  Do not register a ScreenSpot-Pro team campaign during this sample-only stage.
+- The preceding GroundCUA team run uses eight instruction files, 698,626 raw
   records, seed 42, twenty batches, Codex gpt-6.1-sol with medium reasoning effort.
   Read docs/groundcua-team-run.md. Distribute through GitHub clone/pull and the
   existing join/acquire/run/submit flow, never individual input ZIP assignments.

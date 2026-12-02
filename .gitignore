@@ -12,6 +12,7 @@ runs/
 *.tmp
 job.json
 *-job.json
+/jobs/screenspot-pro-pilot.json
 .env
 !/.env
 .env.*

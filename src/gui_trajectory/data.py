@@ -127,6 +127,8 @@ def prepare(annotations, image_root, output, adapter, dataset, revision, role, m
         raise ValueError("A dataset revision is required")
     if adapter == "screenspot_v2" and role != "pilot_dev":
         raise ValueError("ScreenSpot-v2 is reserved for pilot_dev in this project")
+    if dataset.lower().endswith("/screenspot-pro") and role not in ("validation", "test"):
+        raise ValueError("ScreenSpot-Pro is reserved for evaluation (validation/test)")
     mapping = mapping or (SCREENSPOT_MAPPING if adapter == "screenspot_v2" else OS_ATLAS_MAPPING)
     root, output = Path(image_root).resolve(), Path(output).resolve()
     paths = (
@@ -170,6 +172,13 @@ def prepare(annotations, image_root, output, adapter, dataset, revision, role, m
                         )
                     image_cache[image] = (width, height, file_digest(image), pixel_hash)
                 width, height, sha, pixel_hash = image_cache[image]
+                declared_size = field(record, mapping.get("image_size"))
+                if declared_size is not None and (
+                    not isinstance(declared_size, (list, tuple))
+                    or any(type(value) is not int for value in declared_size)
+                    or list(declared_size) != [width, height]
+                ):
+                    raise ValueError("Declared image size differs from original image")
                 answer = normalize_answer(record, mapping, (width, height))
                 source = {
                     "dataset": dataset,
