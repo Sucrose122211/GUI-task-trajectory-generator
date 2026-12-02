@@ -26,6 +26,16 @@
 - Primary distribution is GitHub clone/pull. Keep operational docs in the repository;
   real datasets, generated results, local research files, and credentials stay excluded.
 - GitHub Actions runs `make build` and `make check` with fake teachers only.
+- Student pilot commands: `pilot-prepare` and `pilot-report` use the normal backend;
+  `./pipeline pilot-run` always uses `gui-trajectory-gpu:0.1` with GPU access. Build
+  it using `docker build -t gui-trajectory-gpu:0.1 -f Dockerfile.gpu .`. Never install
+  GPU dependencies on the host. The authorized pilot compares base, expert SFT,
+  and approximate projection SFT with seed 42; preserve original `pilot_dev` roles.
+- All-parameter 2B experiments are separate `pilot-full-*` commands, protocol and
+  `gui-trajectory-full:0.1` image (`Dockerfile.full`). Require a successful matching
+  worst-case memory probe before training. Train vision, projector and language
+  parameters, retain each full model epoch and only the latest optimizer state per
+  condition. Never reuse 3B projection records for 2B or delete previous experiments.
 
 # Repository-only shared configuration exception
 

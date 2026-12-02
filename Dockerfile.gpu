@@ -1,0 +1,11 @@
+FROM pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1 PIP_ROOT_USER_ACTION=ignore TOKENIZERS_PARALLELISM=false
+WORKDIR /app
+RUN python -c 'import torch, torchvision; assert torch.__version__.split("+")[0] == "2.8.0"; assert torchvision.__version__.split("+")[0] == "0.23.0"'
+COPY requirements-gpu.txt .
+RUN pip install --no-cache-dir -r requirements-gpu.txt
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN pip wheel --no-deps --no-build-isolation --wheel-dir /wheels . && pip install /wheels/*.whl
+ENTRYPOINT ["python", "-m", "gui_trajectory"]

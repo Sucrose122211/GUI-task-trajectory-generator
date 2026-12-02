@@ -73,6 +73,54 @@ def parser():
     run_bundle = sub.add_parser("bundle-run", help="Pack portable results for team submission")
     run_bundle.add_argument("--run", type=Path, required=True)
     run_bundle.add_argument("--output", type=Path, required=True)
+    sft = sub.add_parser(
+        "build-sft", help="Combine result ZIPs into a portable synthetic SFT dataset"
+    )
+    sft.add_argument("--archives", type=Path, nargs="+", required=True)
+    sft.add_argument("--output", type=Path, required=True)
+    sft.add_argument("--allow-pilot-training", action="store_true", required=True)
+    pilot_prep = sub.add_parser(
+        "pilot-prepare", help="Freeze the three-condition SFT pilot protocol"
+    )
+    pilot_prep.add_argument("--dataset", type=Path, required=True)
+    pilot_prep.add_argument("--output", type=Path, required=True)
+    pilot_prep.add_argument("--seed", type=int, default=42)
+    pilot_prep.add_argument("--train-limit", type=int)
+    pilot_prep.add_argument("--dev-limit", type=int)
+    pilot_prep.add_argument("--test-limit", type=int)
+    pilot_prep.add_argument("--max-pixels", type=int, default=1024 * 1024)
+    pilot_prep.add_argument("--retention-count", type=int, default=128)
+    pilot_run = sub.add_parser(
+        "pilot-run", help="Run frozen-base sampling, LoRA SFT and evaluations"
+    )
+    pilot_run.add_argument("--output", type=Path, required=True)
+    pilot_run.add_argument(
+        "--stage", choices=("all", "base", "projection", "expert", "projected-train"), default="all"
+    )
+    pilot_run.add_argument("--preflight-only", action="store_true")
+    pilot_run.add_argument("--projection-limit", type=int)
+    pilot_report = sub.add_parser("pilot-report", help="Summarize completed pilot evaluations")
+    pilot_report.add_argument("--output", type=Path, required=True)
+    full_prep = sub.add_parser(
+        "pilot-full-prepare", help="Freeze a separate 2B all-parameter protocol"
+    )
+    full_prep.add_argument("--source", type=Path, required=True)
+    full_prep.add_argument("--output", type=Path, required=True)
+    full_probe = sub.add_parser(
+        "pilot-full-probe", help="Test worst-case all-parameter update memory"
+    )
+    full_probe.add_argument("--output", type=Path, required=True)
+    full_probe.add_argument("--samples", type=int, default=2)
+    full_probe.add_argument("--steps", type=int, default=2)
+    full_run = sub.add_parser(
+        "pilot-full-run", help="Run the separately gated 2B full-SFT experiment"
+    )
+    full_run.add_argument("--output", type=Path, required=True)
+    full_run.add_argument(
+        "--stage", choices=("all", "base", "projection", "expert", "projected-train"), default="all"
+    )
+    full_run.add_argument("--preflight-only", action="store_true")
+    full_run.add_argument("--projection-limit", type=int)
     campaign = sub.add_parser("campaign", help="Create a seeded, portable work catalog")
     campaign.add_argument("--manifest", type=Path, required=True)
     campaign.add_argument("--name", required=True)
@@ -158,6 +206,43 @@ def dispatch(args):
         return bundle_data(args.manifest, args.output)
     if args.command == "bundle-run":
         return bundle_run(args.run, args.output)
+    if args.command == "build-sft":
+        from .training_dataset import build_training_dataset
+
+        return build_training_dataset(args.archives, args.output)
+    if args.command == "pilot-prepare":
+        from .pilot import prepare as prepare_pilot
+
+        return prepare_pilot(
+            args.dataset,
+            args.output,
+            args.seed,
+            args.train_limit,
+            args.dev_limit,
+            args.test_limit,
+            args.max_pixels,
+            args.retention_count,
+        )
+    if args.command == "pilot-report":
+        from .pilot import report
+
+        return report(args.output)
+    if args.command == "pilot-run":
+        from .pilot_runtime import run
+
+        return run(args.output, args.stage, args.preflight_only, args.projection_limit)
+    if args.command == "pilot-full-prepare":
+        from .pilot_full import prepare as prepare_full
+
+        return prepare_full(args.source, args.output)
+    if args.command == "pilot-full-probe":
+        from .pilot_full import probe
+
+        return probe(args.output, args.samples, args.steps)
+    if args.command == "pilot-full-run":
+        from .pilot_full import run as run_full
+
+        return run_full(args.output, args.stage, args.preflight_only, args.projection_limit)
     return None
 
 

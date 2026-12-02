@@ -1,5 +1,7 @@
 *
 !requirements-dev.txt
+!requirements-gpu.txt
+!requirements-full.txt
 !pyproject.toml
 !README.md
 !src

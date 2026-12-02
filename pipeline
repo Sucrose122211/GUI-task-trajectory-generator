@@ -4,6 +4,23 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 case "${1:-help}" in
+  pilot-run|pilot-full-run|pilot-full-probe)
+    PILOT_GPU_IMAGE=gui-trajectory-gpu:0.1
+    case "$1" in pilot-full-*) PILOT_GPU_IMAGE=gui-trajectory-full:0.1 ;; esac
+    mkdir -p "$ROOT/artifacts/runtime-cache/torch/kernels" \
+      "$ROOT/artifacts/runtime-cache/inductor" "$ROOT/artifacts/runtime-cache/triton"
+    exec docker run --rm --gpus all --ipc=host --user "$(id -u):$(id -g)" \
+      -v "$ROOT:$ROOT" -w "$ROOT" \
+      -e "PYTHONPATH=$ROOT/src" -e HF_HOME=/tmp/hf \
+      -e "HF_HUB_CACHE=$ROOT/artifacts/hf-cache" \
+      -e "XDG_CACHE_HOME=$ROOT/artifacts/runtime-cache" \
+      -e "TORCH_HOME=$ROOT/artifacts/runtime-cache/torch" \
+      -e "PYTORCH_KERNEL_CACHE_PATH=$ROOT/artifacts/runtime-cache/torch/kernels" \
+      -e "TORCHINDUCTOR_CACHE_DIR=$ROOT/artifacts/runtime-cache/inductor" \
+      -e "TRITON_CACHE_DIR=$ROOT/artifacts/runtime-cache/triton" \
+      -e USER=gui-pilot -e LOGNAME=gui-pilot \
+      -e TOKENIZERS_PARALLELISM=false "$PILOT_GPU_IMAGE" "$@"
+    ;;
   doctor|generate|-h|--help|help)
     exec python3 -m gui_trajectory "$@"
     ;;
