@@ -1,7 +1,8 @@
 # 다른 GUI 데이터셋 연결하기
 
-현재 `codex/screenspot-pro-adaptation` 브랜치는 [ScreenSpot-Pro 샘플 확인](screenspot-pro-pilot.md) 단계다.
-평가용 test 역할을 유지하고 별도 설정으로 6건을 확인한다. 아래 GroundCUA 안내는 이전 브랜치 작업용이다.
+현재 `codex/screenspot-pro-adaptation` 브랜치는 [ScreenSpot-Pro 20분할 팀 실행](screenspot-pro-team-run.md)을 따른다.
+전체 데이터는 screenspot-pro-setup으로 준비하며 평가용 test 역할과 고정 GPT-6.1 Sol medium을 유지한다.
+아래 GroundCUA 안내는 이전 브랜치 작업용이다.
 
 GroundCUA 8개 유형, 전체 20분할 작업은 [GroundCUA 팀 전달 안내](groundcua-team-run.md)를 따른다.
 이 브랜치를 GitHub에서 받아 기존 join/acquire/run/submit 흐름으로 작업한다.

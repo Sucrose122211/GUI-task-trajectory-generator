@@ -1,10 +1,12 @@
 # Repository workflow
 
-- This branch's active scope is the ScreenSpot-Pro sample pipeline. Read
-  docs/screenspot-pro-pilot.md. Preserve evaluation role test/validation; never
-  combine these records with training data. The authorized live sample is six
-  distinct screenshots, seed 42, Codex gpt-6.1-sol medium, sequential calls.
-  Do not register a ScreenSpot-Pro team campaign during this sample-only stage.
+- This branch's active team scope is ScreenSpot-Pro. Read docs/screenspot-pro-team-run.md.
+  Use the full pinned source, seed 42, twenty batches, Codex gpt-6.1-sol medium,
+  and the existing GitHub clone/pull, join/acquire/run/submit workflow.
+  `./pipeline screenspot-pro-setup` reproduces the fixed campaign and evaluation-only
+  test manifest. Preserve invalid originals in the prepare report; never repair them
+  silently or combine Pro records with training data. The six live quality samples
+  are complete. Deployment checks use fake teachers and do not start worker inference.
 - The preceding GroundCUA team run uses eight instruction files, 698,626 raw
   records, seed 42, twenty batches, Codex gpt-6.1-sol with medium reasoning effort.
   Read docs/groundcua-team-run.md. Distribute through GitHub clone/pull and the

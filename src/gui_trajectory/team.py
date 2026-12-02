@@ -152,12 +152,15 @@ def parser():
     register.add_argument("--campaign", type=Path, required=True)
     register.add_argument("--url", help="Apps Script /exec 주소 (기본 공용 .env)")
     join = sub.add_parser("join", help="공유 배정표에 참여, 시트 수동 편집 불필요")
+    screenspot_pro = (ROOT / "configs/screenspot-pro-team20.json").is_file()
     groundcua = (ROOT / "configs/groundcua-team20-campaign.json").is_file()
     join.add_argument(
         "--campaign",
         type=Path,
         default=Path(
-            "configs/groundcua-team20-campaign.json"
+            "data/screenspot-pro/campaign-team20.json"
+            if screenspot_pro
+            else "configs/groundcua-team20-campaign.json"
             if groundcua
             else "data/screenspot-v2/campaign-team8.json"
         ),
@@ -166,7 +169,9 @@ def parser():
         "--manifest",
         type=Path,
         default=Path(
-            "data/groundcua-team20-v1/plan.json"
+            "data/screenspot-pro/manifest.jsonl"
+            if screenspot_pro
+            else "data/groundcua-team20-v1/plan.json"
             if groundcua
             else "data/screenspot-v2/manifest.jsonl"
         ),

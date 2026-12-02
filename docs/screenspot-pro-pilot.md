@@ -2,7 +2,7 @@
 
 브랜치 `codex/screenspot-pro-adaptation`에서 공식 ScreenSpot-Pro의 원본 지시문과
 정답을 기존 trajectory 파이프라인에 연결한다. 현재 범위는 소량 다운로드, 변환,
-GPT-6.1 Sol medium 생성 및 화면 대조까지다. 전체 팀 작업 등록은 하지 않는다.
+GPT-6.1 Sol medium 생성 및 화면 대조까지다. 이 문서는 초기 샘플 확인 기록이며, 이후 전체 배포는 [20분할 팀 안내](screenspot-pro-team-run.md)를 따른다.
 
 ## 원본과 평가 역할
 
@@ -72,7 +72,8 @@ API fallback은 없다. 모델과 추론 설정, 원문과 원본 이미지, 정
 검수 HTML의 빨간 박스는 확인용 overlay이며 원본 이미지와 교사 입력에는 포함되지 않는다.
 에이전트 대조 메모와 사람 검수 채택을 구분하며 scores.csv를 자동 채우지 않는다.
 
-ScreenSpot-Pro 시트 등록이나 대량 생성은 이번 샘플 확인 범위에 포함하지 않는다.
+이 초기 샘플 단계에서는 ScreenSpot-Pro 시트 등록이나 대량 생성을 수행하지 않았다.
+현재 전체 배포 절차는 별도 팀 안내를 따른다.
 GroundCUA의 이미 등록된 20개 작업과 상태는 유지한다. 기존 GroundCUA 기본 join 대신
 이 문서의 명시적인 ScreenSpot-Pro config를 사용한다.
 

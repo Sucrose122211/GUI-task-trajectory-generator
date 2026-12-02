@@ -153,7 +153,9 @@ CLI 실행 실패나 시간 초과 시 `result.json`의 `error.diagnostics`에 �
 
 ## 5. 다른 데이터셋 연결
 
-ScreenSpot-Pro는 [별도 샘플 안내](screenspot-pro-pilot.md)의
+ScreenSpot-Pro 전체 20분할 팀 실행은 [팀 안내](screenspot-pro-team-run.md)의
+`screenspot-pro-setup`과 기존 team join/acquire/run/submit을 사용한다.
+소량 표본은 [별도 샘플 안내](screenspot-pro-pilot.md)의
 `fetch-screenspot-pro --count 6 --seed 42`와 `prepare --adapter mapped`를 사용한다.
 원본 픽셀 xyxy와 img_size를 검증하며 역할은 test 또는 validation으로 제한한다.
 Windows/macOS/Linux의 icon/text를 균형 있게 선택하고 원본 이미지와 좌표를 유지한다.

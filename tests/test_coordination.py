@@ -287,6 +287,16 @@ class CoordinationTest(unittest.TestCase):
             self.assertEqual(shared_connection()["GUI_TEAM_KEY"], "override")
 
     def test_worker_commands_update_sheet_without_manual_editing(self):
+        self.exercise_worker_commands()
+
+    def test_screenspot_pro_worker_defaults_fixed_teacher_and_evaluation_role(self):
+        rows = load_manifest(self.manifest)
+        for row in rows:
+            row["role"] = "test"
+        write_jsonl(self.manifest, rows)
+        self.exercise_worker_commands(screenspot_pro=True)
+
+    def exercise_worker_commands(self, screenspot_pro=False):
         write_json(
             self.campaign,
             build_campaign(
@@ -306,12 +316,25 @@ class CoordinationTest(unittest.TestCase):
         environment.pop("GUI_TEAM_KEY", None)
         environment.pop("GUI_TEAM_URL", None)
         (self.root / ".env").write_text(f"GUI_TEAM_KEY=fixture-key\nGUI_TEAM_URL={self.url}\n")
-        default_manifest = self.root / "data/screenspot-v2/manifest.jsonl"
+        default_directory = self.root / (
+            "data/screenspot-pro" if screenspot_pro else "data/screenspot-v2"
+        )
+        default_manifest = default_directory / "manifest.jsonl"
         write_jsonl(
             default_manifest,
             relocate(load_manifest(self.manifest), self.manifest, default_manifest),
         )
-        write_json(self.root / "data/screenspot-v2/campaign-team8.json", read_json(self.campaign))
+        write_json(
+            default_directory
+            / ("campaign-team20.json" if screenspot_pro else "campaign-team8.json"),
+            read_json(self.campaign),
+        )
+        if screenspot_pro:
+            write_json(
+                self.root / "configs/screenspot-pro-team20.json",
+                {"fingerprint": read_json(self.campaign)["fingerprint"]},
+            )
+            write_json(self.root / "configs/groundcua-team20-campaign.json", {})
         binary = self.root / "fake-bin"
         binary.mkdir()
         teacher = binary / "codex"
@@ -385,6 +408,10 @@ class CoordinationTest(unittest.TestCase):
             with zipfile.ZipFile(archive) as zipped:
                 self.assertFalse(any("/.team/" in n for n in zipped.namelist()))
                 self.assertFalse(any(n.endswith("/.env") for n in zipped.namelist()))
+                if screenspot_pro:
+                    name = next(n for n in zipped.namelist() if n.endswith("/manifest.jsonl"))
+                    rows = [json.loads(line) for line in zipped.read(name).decode().splitlines()]
+                    self.assertTrue(all(row["role"] == "test" for row in rows))
 
 
 if __name__ == "__main__":

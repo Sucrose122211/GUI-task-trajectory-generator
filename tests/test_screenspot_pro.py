@@ -16,6 +16,7 @@ from gui_trajectory.screenspot_pro import (
     REVISION,
     fetch_screenspot_pro,
     select_records,
+    setup_screenspot_pro,
 )
 
 
@@ -151,3 +152,20 @@ class ScreenSpotProTest(unittest.TestCase):
         with patch("urllib.request.urlopen", side_effect=self.response):
             with self.assertRaisesRegex(ValueError, "checksum"):
                 fetch_screenspot_pro(self.root / "source")
+
+    def test_full_setup_reproducible_without_network_after_download_and_keeps_test_role(self):
+        source = self.root / "full"
+        with patch("urllib.request.urlopen", side_effect=self.response):
+            first = setup_screenspot_pro(source, batch_count=2)
+        self.assertEqual((first["raw_records"], first["valid"], first["invalid"]), (6, 6, 0))
+        self.assertEqual(first["batches"], 2)
+        with patch("urllib.request.urlopen", side_effect=AssertionError("unexpected network")):
+            second = setup_screenspot_pro(source, first["fingerprint"], batch_count=2)
+        self.assertEqual(first, second)
+        self.assertTrue(all(row["role"] == "test" for row in read_jsonl(source / "manifest.jsonl")))
+        with self.assertRaisesRegex(ValueError, "branch"):
+            setup_screenspot_pro(source, "wrong-fingerprint", batch_count=2)
+        with patch("urllib.request.urlopen", side_effect=self.response):
+            fetch_screenspot_pro(self.root / "sample")
+        with self.assertRaisesRegex(ValueError, "full"):
+            setup_screenspot_pro(self.root / "sample", batch_count=2)

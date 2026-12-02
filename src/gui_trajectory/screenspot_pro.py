@@ -3,13 +3,15 @@
 import hashlib
 import json
 import re
+import sys
 import urllib.parse
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .groundcua import download
-from .io import digest, file_digest, write_json, write_jsonl
+from .io import digest, file_digest, read_json, write_json, write_jsonl
 
 REPOSITORY = "likaixin/ScreenSpot-Pro"
 REVISION = "210e78d3844251110bff86c95835ebd37a6930fa"
@@ -75,7 +77,7 @@ def select_records(records, count=6, seed=42):
     return chosen
 
 
-def fetch_screenspot_pro(output, count=6, seed=42, revision=REVISION):
+def fetch_screenspot_pro(output, count=6, seed=42, revision=REVISION, all_records=False):
     output = Path(output)
     if (output / "source.json").exists():
         raise ValueError("ScreenSpot-Pro source already exists; use a new directory")
@@ -112,17 +114,30 @@ def fetch_screenspot_pro(output, count=6, seed=42, revision=REVISION):
             {**row, "annotation_file": name, "record_index": i, "record_key": f"{name}:{row['id']}"}
             for i, row in enumerate(rows)
         )
-    selected = select_records(records, count, seed)
-    for record in selected:
-        name = "images/" + record["img_filename"]
+    selected = records if all_records else select_records(records, count, seed)
+
+    def fetch_image(filename):
+        name = "images/" + filename
         target = (output / name).resolve()
         if not target.is_relative_to(output.resolve() / "images") or name not in files:
             raise ValueError("Unsafe or missing screenshot path")
         entry = files[name]
         expected = entry.get("lfs", {}).get("oid")
-        hashes[name] = download(base + urllib.parse.quote(name), target, expected)
+        sha = download(base + urllib.parse.quote(name), target, expected)
         if expected is None and git_blob_digest(target) != entry["oid"]:
             raise ValueError("Screenshot Git blob checksum mismatch")
+        return name, sha
+
+    filenames = sorted({row["img_filename"] for row in selected})
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for index, (name, sha) in enumerate(pool.map(fetch_image, filenames), 1):
+            hashes[name] = sha
+            if index == 1 or index % 25 == 0 or index == len(filenames):
+                print(
+                    f"ScreenSpot-Pro 이미지 준비 {index}/{len(filenames)}",
+                    file=sys.stderr,
+                    flush=True,
+                )
     write_jsonl(output / "selected.jsonl", selected)
     write_json(output / "mapping.json", MAPPING)
     hashes["selected.jsonl"] = file_digest(output / "selected.jsonl")
@@ -130,10 +145,13 @@ def fetch_screenspot_pro(output, count=6, seed=42, revision=REVISION):
     source = {
         "dataset": REPOSITORY,
         "revision": resolved,
-        "count": count,
+        "count": len(selected),
         "seed": seed,
         "role": "test",
-        "sampling": "platform/ui_type round robin, distinct screens, app diversity",
+        "scope": "all" if all_records else "sample",
+        "sampling": "all original records"
+        if all_records
+        else "platform/ui_type round robin, distinct screens, app diversity",
         "original_records": len(records),
         "annotation_counts": inventory,
         "platform_counts": dict(Counter(row["platform"] for row in records)),
@@ -142,6 +160,65 @@ def fetch_screenspot_pro(output, count=6, seed=42, revision=REVISION):
     }
     write_json(output / "source.json", source)
     return source
+
+
+def setup_screenspot_pro(output, expected_fingerprint=None, batch_count=20):
+    """Prepare the evaluation-only team manifest and fixed, reproducible campaign."""
+    from .campaign import create_campaign, load_campaign
+    from .data import prepare
+
+    output = Path(output)
+    source_path = output / "source.json"
+    if source_path.exists():
+        source = read_json(source_path)
+        if (
+            source.get("dataset") != REPOSITORY
+            or source.get("revision") != REVISION
+            or source.get("scope") != "all"
+            or source.get("role") != "test"
+        ):
+            raise ValueError("Source is not the pinned full ScreenSpot-Pro dataset")
+        for name, sha in source["sha256"].items():
+            path = (output / name).resolve()
+            if not path.is_relative_to(output.resolve()) or file_digest(path) != sha:
+                raise ValueError("ScreenSpot-Pro source checksum mismatch")
+    else:
+        source = fetch_screenspot_pro(output, all_records=True)
+    manifest = output / "manifest.jsonl"
+    report = prepare(
+        output / "selected.jsonl",
+        output / "images",
+        manifest,
+        "mapped",
+        REPOSITORY,
+        REVISION,
+        "test",
+        MAPPING,
+    )
+    campaign = output / "campaign-team20.json"
+    if not campaign.exists():
+        create_campaign(
+            manifest,
+            campaign,
+            "screenspot-pro-team20-v1",
+            seed=42,
+            batch_count=batch_count,
+            providers=("codex",),
+            model="gpt-6.1-sol",
+            reasoning_effort="medium",
+        )
+    catalog = load_campaign(campaign, manifest)
+    if expected_fingerprint and catalog["fingerprint"] != expected_fingerprint:
+        raise ValueError("ScreenSpot-Pro campaign differs from this branch's settings")
+    return {
+        "ready": True,
+        "raw_records": source["original_records"],
+        **report,
+        "batches": len(catalog["batches"]),
+        "sizes": [len(b["sample_ids"]) for b in catalog["batches"]],
+        "fingerprint": catalog["fingerprint"],
+        "campaign": str(campaign),
+    }
 
 
 def git_blob_digest(path):

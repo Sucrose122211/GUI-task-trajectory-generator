@@ -1,7 +1,25 @@
 # GUI trajectory 생성, 팀원용 빠른 시작
 
-현재 `codex/screenspot-pro-adaptation` 브랜치는 [ScreenSpot-Pro 샘플 확인](docs/screenspot-pro-pilot.md) 단계다.
-평가용 test 역할을 유지하고 별도 설정으로 6건을 확인한다. 아래 GroundCUA 안내는 이전 브랜치 작업용이다.
+현재 `codex/screenspot-pro-adaptation` 브랜치는 [ScreenSpot-Pro 20분할 팀 실행](docs/screenspot-pro-team-run.md)을 따른다.
+평가용 test 역할과 GPT-6.1 Sol medium을 유지한다.
+
+```bash
+git clone --branch codex/screenspot-pro-adaptation https://github.com/Sucrose122211/GUI-task-trajectory-generator.git
+cd GUI-task-trajectory-generator
+./team setup --backend local
+./pipeline screenspot-pro-setup
+./team --config jobs/screenspot-pro.json join --worker member-a --provider codex
+./team --config jobs/screenspot-pro.json acquire
+./team --config jobs/screenspot-pro.json doctor
+./team --config jobs/screenspot-pro.json plan
+./team --config jobs/screenspot-pro.json run
+./team --config jobs/screenspot-pro.json submit
+```
+
+member-a만 본인 ID로 바꾼다. 담당자는 참여 전에 한 번
+`./team register --campaign data/screenspot-pro/campaign-team20.json`을 실행한다.
+작업을 완료한 뒤 같은 config로 acquire를 실행해 다음 작업을 가져온다.
+아래 GroundCUA 안내는 이전 브랜치 작업용이다.
 
 GroundCUA 8개 유형, 전체 20분할 작업은 [GroundCUA 팀 전달 안내](docs/groundcua-team-run.md)를 따른다.
 이 브랜치를 GitHub에서 받아 기존 join/acquire/run/submit 흐름으로 작업한다.

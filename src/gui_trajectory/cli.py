@@ -25,9 +25,13 @@ def parser():
     fetch.add_argument("--revision", default="main")
     pro = sub.add_parser("fetch-screenspot-pro", help="Fetch a balanced official evaluation sample")
     pro.add_argument("--output", type=Path, required=True)
-    pro.add_argument("--count", type=int, default=6)
+    pro_scope = pro.add_mutually_exclusive_group()
+    pro_scope.add_argument("--count", type=int, default=6)
+    pro_scope.add_argument("--all", action="store_true", dest="all_records")
     pro.add_argument("--seed", type=int, default=42)
     pro.add_argument("--revision", default="210e78d3844251110bff86c95835ebd37a6930fa")
+    pro_setup = sub.add_parser("screenspot-pro-setup", help="Prepare full evaluation team campaign")
+    pro_setup.add_argument("--output", type=Path, default=Path("data/screenspot-pro"))
     ground = sub.add_parser("fetch-groundcua", help="Fetch a small official GroundCUA sample")
     ground.add_argument("--output", type=Path, required=True)
     ground.add_argument("--count", type=int, default=8)
@@ -211,7 +215,20 @@ def dispatch(args):
     if args.command == "fetch-screenspot-pro":
         from .screenspot_pro import fetch_screenspot_pro
 
-        return fetch_screenspot_pro(args.output, args.count, args.seed, args.revision)
+        source = fetch_screenspot_pro(
+            args.output, args.count, args.seed, args.revision, args.all_records
+        )
+        if args.all_records:
+            return {
+                **{k: source[k] for k in ("dataset", "revision", "count", "role", "scope")},
+                "source": str(args.output / "source.json"),
+            }
+        return source
+    if args.command == "screenspot-pro-setup":
+        from .screenspot_pro import setup_screenspot_pro
+
+        profile = read_json("configs/screenspot-pro-team20.json")
+        return setup_screenspot_pro(args.output, profile["fingerprint"])
     if args.command == "fetch-groundcua":
         from .groundcua import fetch_groundcua
 

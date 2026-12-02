@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "campaign_id": "screenspot-pro-team20-v1",
+  "fingerprint": "7d0bbb3e5b89b4092788a151b12b24e0987b88b434c99b9e21a2df40023c9deb",
+  "dataset": "likaixin/ScreenSpot-Pro",
+  "revision": "210e78d3844251110bff86c95835ebd37a6930fa",
+  "raw_records": 1581,
+  "valid": 1580,
+  "invalid": 1,
+  "batch_count": 20,
+  "seed": 42,
+  "role": "test",
+  "teacher_config": {
+    "codex": {
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "medium"
+    }
+  }
+}

@@ -1,5 +1,10 @@
 # 담당자 사용법
 
+현재 브랜치에 configs/screenspot-pro-team20.json이 있으면 ScreenSpot-Pro 전체 팀 실행이다.
+docs/screenspot-pro-team-run.md를 먼저 읽고 해당 역할의 screenspot-pro-setup과
+join/acquire/run/submit을 안내한다. 평가용 test와 GPT-6.1 Sol medium을 유지한다.
+아래 초기 샘플이나 이전 GroundCUA/ScreenSpot 안내를 현재 기본 경로로 적용하지 않는다.
+
 현재 AGENTS.md가 ScreenSpot-Pro 샘플 단계로 지정하면 docs/screenspot-pro-pilot.md를 먼저 읽고
 별도 config의 fetch/prepare/init/plan/run/review 절차를 안내한다. 평가 역할 test를 유지하고
 GroundCUA join이나 시트 등록을 현재 단계의 절차로 안내하지 않는다.

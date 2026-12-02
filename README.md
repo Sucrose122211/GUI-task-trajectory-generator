@@ -1,13 +1,14 @@
 # GUI Task Trajectory Generator
 
-현재 `codex/screenspot-pro-adaptation` 브랜치는 [ScreenSpot-Pro 샘플 확인](docs/screenspot-pro-pilot.md) 단계다.
-평가용 test 역할을 유지하고 별도 설정으로 6건을 확인한다. 아래 GroundCUA 안내는 이전 브랜치 작업용이다.
+현재 `codex/screenspot-pro-adaptation` 브랜치는 [ScreenSpot-Pro 20분할 팀 실행](docs/screenspot-pro-team-run.md)을 지원한다.
+전체 데이터 준비 후 기존 join/acquire/run/submit을 사용하며 GPT-6.1 Sol medium, 평가용 test 역할을 유지한다.
+[6건 샘플 확인 기록](docs/screenspot-pro-pilot.md)도 보존한다. 아래 GroundCUA 안내는 이전 브랜치 작업용이다.
 
 이번 임시 운영에 한해 사용자 요청으로 루트 `.env`의 공용 팀 키와 주소를 커밋합니다. 다른 프로젝트에 적용할 일반 규칙이 아닙니다. Codex/Claude 개인 인증은 계속 제외합니다. [저장소 한정 설정 설명](docs/repository-only-settings.md)에 범위와 우선순위를 기록했습니다.
 
 GUI 화면, 태스크, 정답을 Codex 또는 Claude의 구독 기반 CLI에 제공해 영어 텍스트 trajectory를 생성한다. 데이터 변환, 순차 생성과 재개, 검수, 팀별 분담과 결과 취합을 지원한다. 모델 이름을 지정하지 않으면 CLI 기본 모델을 사용한다.
 
-## 현재 브랜치: GroundCUA 20분할
+## 이전 GroundCUA 20분할 (참고)
 
 `codex/groundcua-adaptation`은 GroundCUA 8개 유형의 698,626개 원본 레코드를
 20개 작업으로 나눈다. 교사는 Codex GPT-6.1 Sol medium으로 통일한다.
