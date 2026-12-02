@@ -90,6 +90,42 @@ ScreenSpot-v2의 픽셀 `xywh` box를 원본 이미지 기준 `[0,1]`의 `xyxy` 
 
 필요하면 `--model MODEL_ID`로 명시적인 모델을 선택할 수 있다. 기본 모드에서는 `cli_default`로 기록하며 실제 모델 정보는 CLI가 노출하는 범위만 남긴다. Codex는 개인 config와 AGENTS 문맥을 제외한 CLI 기본 모델을 사용한다. 정확한 모델 snapshot 재현이 필요하면 명시 모델을 지정한다.
 
+Codex의 모델과 추론 깊이를 통일하려면 상세 `generate` 명령에 두 값을 명시한다.
+
+```bash
+./pipeline generate --manifest data/groundcua-pilot6.jsonl --provider codex \
+  --model gpt-6.2-sol --reasoning-effort medium \
+  --output runs/groundcua-pilot6-gpt62-sol-medium-20261202 --limit 6 --retries 0
+```
+
+`--reasoning-effort`는 Codex에서 low, medium, high, xhigh, max를 지원한다.
+모델별 실제 지원 범위는 CLI에서 확인한다. 지정한 값은 CLI의
+`model_reasoning_effort` 설정에 전달하고 `run.json`과 각 result의 config에 기록한다.
+추론 깊이가 바뀌면 같은 run에 재개하지 못하도록 검증한다. 옵션을 생략하면 기존
+CLI 기본값과 기존 run의 identity를 유지하며, Claude에 이 옵션을 주면 오류로 처리한다.
+`pipeline campaign --providers codex --model MODEL_ID --reasoning-effort medium`으로
+캠페인에 고정하면 acquire한 팀원 설정에 전달한다. 개별 작업은
+`team init --provider codex --model MODEL_ID --reasoning-effort medium`으로 지정한다.
+기존 작업 설정은 자동 변경하지 않는다.
+CLI가 보고한 reasoning token 수는 별도 usage 항목이며 설정한 depth와 구분한다.
+
+CLI 실행 실패나 시간 초과 시 `result.json`의 `error.diagnostics`에 안전한 진단 요약을
+남긴다. HTTP 오류 상태, 허용된 오류 코드, 연결 및 재시도 표식의 횟수, 이벤트 종류와
+마지막 이벤트, stdout/stderr 크기, 종료 코드, 타임아웃 여부를 기록한다.
+시간 초과 시 마지막 출력 파일의 존재 여부도 기록한다. 원시 로그, URL, 인증 문자열,
+세션 ID, 모델의 내부 추론과 응답 본문은 이 진단 요약에 저장하지 않는다.
+정상 완료한 호출의 같은 요약은 `usage.diagnostics`에 보존한다.
+아무 표식도 없으면 원인이 확인되지 않은 상태로 해석하며 특정 장애를 추정해 확정하지 않는다.
+
+한 건만 진단할 때는 기존 run을 덮어쓰지 않는 새 경로에서 제한 실행한다.
+
+```bash
+./pipeline generate --manifest data/groundcua-pilot6.jsonl --provider codex \
+  --model gpt-6.1-sol --reasoning-effort medium \
+  --output runs/groundcua-gpt61-sol-medium-diagnostic-20261202 \
+  --limit 1 --timeout 120 --retries 0
+```
+
 각 입력은 새 세션에서 순차 처리한다. 임시 작업 폴더에는 원본 화면과 출력 schema만 제공한다. Codex는 이미지를 첨부하고, Claude는 읽기 도구로 같은 이미지를 받는다. 예상하지 않은 도구 사용이나 Claude의 이미지 전달 미확인 결과는 실패로 처리한다. CLI의 내부 reasoning과 이미지 base64 이벤트는 결과 파일에 보존하지 않는다.
 
 실행 폴더의 `run.json`에는 데이터와 설정의 identity를 기록한다. 모델 지정, 프롬프트, schema, CLI 버전 또는 입력이 바뀌면 같은 폴더에서 재개하지 않는다. 샘플별 `jobs/*/attempt-*.json`에 시도 이력을 남기고, `result.json`에 최신 결과를 둔다. 한 폴더를 두 생성기가 동시에 수정할 수 없다.
@@ -116,6 +152,17 @@ ScreenSpot-v2의 픽셀 `xywh` box를 원본 이미지 기준 `[0,1]`의 `xyxy` 
 자동 검증 통과, 교사 `ok`, 사람의 명시적인 채택, 검수자 기록, 총 6/8 이상과 모든 항목 1점 이상을 만족한 결과만 export한다. 파일럿은 `--allow-pilot`이 있어야 export할 수 있고, 출력에도 `exclude_from_training: true`를 유지한다. validation/test는 export하지 않는다. 최종 SFT 데이터에서는 파일럿을 제외한다.
 
 ## 5. 다른 데이터셋 연결
+
+GroundCUA는 [별도 파일럿 안내](groundcua-pilot.md)에 따라
+`fetch-groundcua --count 8 --seed 42`와 `prepare --adapter mapped`를 사용한다.
+기존 bbox 기반 6개 유형과 functional_extra, spatial의 총 8개 유형을 지원한다.
+공식 지시문, 픽셀 xyxy bbox 또는 원본 `cordinate` 점을 유지하며
+점 정답은 `answer_origin=source_point`, `bbox=null`로 변환한다.
+`--categories functional_extra spatial --count 2`로 추가 유형만 확인할 수 있다.
+fetch-groundcua는 최대 100개 화면의 표본용이다. 전체 8개 유형의 20분할과 팀원 준비는
+[GroundCUA 팀 전달 안내](groundcua-team-run.md)의 `groundcua-partition`,
+`groundcua-setup`과 기존 team join/acquire/run/submit을 사용한다. Remaining은 제외한다.
+기존 ScreenSpot 결과와 학생 학습 실험은 별도 경로에 보존한다.
 
 OS-Atlas의 `img_filename`, `instruction`, 정규화 `xyxy` box는 `--adapter os_atlas`로 변환한다. 원본 주석 형식이 다르면 `--adapter mapped --mapping configs/mapped-example.json`을 사용한다.
 

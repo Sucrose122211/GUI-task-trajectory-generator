@@ -1,8 +1,15 @@
 # 다른 GUI 데이터셋 연결하기
 
+GroundCUA 8개 유형, 전체 20분할 작업은 [GroundCUA 팀 전달 안내](groundcua-team-run.md)를 따른다.
+이 브랜치를 GitHub에서 받아 기존 join/acquire/run/submit 흐름으로 작업한다.
+
 생성기는 공통 manifest만 읽습니다. 데이터셋이 바뀌면 이미지와 주석을 준비하고 변환기만 바꾸면 됩니다. 프롬프트와 생성 코드는 그대로 사용할 수 있습니다.
 
 현재 팀 실행의 ScreenSpot-v2 다운로드와 8분할은 [ScreenSpot 팀 가이드](screenspot-team-run.md)를 따릅니다. 아래 합성 예제는 설치 확인용이며 이번 실제 작업 범위를 대체하지 않습니다.
+
+GroundCUA 소량 실험은 [GroundCUA 파일럿 안내](groundcua-pilot.md)를 따릅니다.
+`fetch-groundcua`로 기본 8건과 해당 화면만 받은 뒤 기존 `mapped` 변환기를 사용합니다.
+전체 20분할은 `groundcua-partition`, 분할별 이미지 준비는 `groundcua-batch`를 사용합니다.
 
 ## 1. 포함된 예제로 변환 확인
 

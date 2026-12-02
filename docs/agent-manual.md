@@ -1,5 +1,8 @@
 # Agent operations manual
 
+GroundCUA 8개 유형, 전체 20분할 작업은 [GroundCUA 팀 전달 안내](groundcua-team-run.md)를 따른다.
+이 브랜치를 GitHub에서 받아 기존 join/acquire/run/submit 흐름으로 작업한다.
+
 ## Purpose and boundaries
 
 Generate concise English visual observations for GUI grounding from D(I, q, a): an original screenshot, an instruction, and a reference target. Outputs are demonstrations conditioned on the supplied answer, not independent predictions. Use an existing Codex ChatGPT or Claude subscription login. Default model selection remains with the CLI; `job.json` may optionally override `model`.

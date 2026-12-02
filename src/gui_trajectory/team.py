@@ -13,8 +13,9 @@ from pathlib import Path
 
 from . import __version__, coordination
 from .bundles import bundle_run, release
-from .campaign import load_campaign
+from .campaign import batch_total, load_campaign, teacher_settings
 from .io import load_manifest, read_json, write_json
+from .providers import REASONING_EFFORTS
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -52,7 +53,16 @@ def inside(path, base=ROOT):
 def settings(path):
     config_path = inside(path)
     config = read_json(config_path)
-    allowed = {"schema_version", "provider", "manifest", "output", "model", "timeout", "retries"}
+    allowed = {
+        "schema_version",
+        "provider",
+        "manifest",
+        "output",
+        "model",
+        "timeout",
+        "retries",
+        "reasoning_effort",
+    }
     if not isinstance(config, dict) or set(config) - allowed or config.get("schema_version") != 1:
         raise ValueError("지원하지 않는 job.json 형식입니다. ./team init으로 만드세요.")
     if config.get("provider") not in ("codex", "claude"):
@@ -70,6 +80,8 @@ def settings(path):
         if type(value) is not int or value < minimum or (maximum is not None and value > maximum):
             raise ValueError(f"잘못된 {name} 설정입니다.")
         config[name] = value
+    if config.get("reasoning_effort") is not None:
+        teacher_settings([config["provider"]], config.get("model"), config["reasoning_effort"])
     return config
 
 
@@ -140,14 +152,25 @@ def parser():
     register.add_argument("--campaign", type=Path, required=True)
     register.add_argument("--url", help="Apps Script /exec 주소 (기본 공용 .env)")
     join = sub.add_parser("join", help="공유 배정표에 참여, 시트 수동 편집 불필요")
+    groundcua = (ROOT / "configs/groundcua-team20-campaign.json").is_file()
     join.add_argument(
-        "--campaign", type=Path, default=Path("data/screenspot-v2/campaign-team8.json")
+        "--campaign",
+        type=Path,
+        default=Path(
+            "configs/groundcua-team20-campaign.json"
+            if groundcua
+            else "data/screenspot-v2/campaign-team8.json"
+        ),
     )
     join.add_argument(
         "--manifest",
         type=Path,
-        default=Path("data/screenspot-v2/manifest.jsonl"),
-        help="전체 데이터의 로컬 manifest",
+        default=Path(
+            "data/groundcua-team20-v1/plan.json"
+            if groundcua
+            else "data/screenspot-v2/manifest.jsonl"
+        ),
+        help="전체 manifest 또는 GroundCUA 입력 plan",
     )
     join.add_argument("--url", help="Apps Script /exec 주소 (기본 공용 .env)")
     join.add_argument("--worker", required=True)
@@ -159,6 +182,8 @@ def parser():
     init.add_argument("--provider", choices=("codex", "claude"), required=True)
     init.add_argument("--manifest", type=Path, required=True)
     init.add_argument("--output", type=Path, help="결과 폴더 (기본 runs/<provider>)")
+    init.add_argument("--model", help="명시적인 교사 모델")
+    init.add_argument("--reasoning-effort", choices=REASONING_EFFORTS)
     sub.add_parser("doctor", help="선택한 교사의 구독 로그인 확인, 생성 없음")
     sub.add_parser("plan", help="입력과 이미지 검증, 생성 없음")
     run = sub.add_parser("run", help="구독으로 생성, 같은 명령으로 재개")
@@ -208,7 +233,7 @@ def main():
                         {
                             "batch_id": b["batch_id"],
                             "provider": provider,
-                            "total": len(b["sample_ids"]),
+                            "total": batch_total(b),
                         }
                         for b in catalog["batches"]
                         for provider in catalog["providers"]
@@ -248,6 +273,7 @@ def main():
                 print(json.dumps(release(ROOT, inside(args.output)), ensure_ascii=False, indent=2))
                 code = 0
             elif args.command == "init":
+                fixed = teacher_settings([args.provider], args.model, args.reasoning_effort)
                 config_path = inside(args.config)
                 if config_path.exists():
                     raise ValueError(
@@ -267,9 +293,10 @@ def main():
                         "provider": args.provider,
                         "manifest": os.path.relpath(manifest, config_path.parent),
                         "output": os.path.relpath(output, config_path.parent),
-                        "model": None,
+                        "model": args.model,
                         "timeout": 300,
                         "retries": 1,
+                        **fixed.get(args.provider, {}),
                     },
                 )
                 print(f"설정 저장: {config_path}\n다음: ./team --config {args.config} plan")
@@ -298,6 +325,8 @@ def main():
                     ]
                     if config.get("model"):
                         options.extend(["--model", config["model"]])
+                    if config.get("reasoning_effort"):
+                        options.extend(["--reasoning-effort", config["reasoning_effort"]])
                     if args.command == "plan":
                         options.append("--dry-run")
                     elif args.limit is not None:

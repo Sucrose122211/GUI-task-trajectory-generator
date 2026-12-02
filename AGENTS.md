@@ -1,7 +1,14 @@
 # Repository workflow
 
-- The active scope is the text trajectory baseline. Initial pilot: 30 ScreenSpot-v2
-  inputs. Current team run: all 1,271 valid ScreenSpot-v2 inputs, seed 42, eight
+- This branch's active team run is GroundCUA: eight instruction files, 698,626 raw
+  records, seed 42, twenty batches, Codex gpt-6.1-sol with medium reasoning effort.
+  Read docs/groundcua-team-run.md. Distribute through GitHub clone/pull and the
+  existing join/acquire/run/submit flow, never individual input ZIP assignments.
+  Workers run `./pipeline groundcua-setup`; acquire prepares only their batch images.
+  The committed configs/groundcua-team20-campaign.json selects the default campaign.
+  Preserve pilot_dev roles and original point/bbox answers; omit Remaining.
+- Historical ScreenSpot baseline: initial pilot of 30 ScreenSpot-v2
+  inputs. Previous team run: all 1,271 valid ScreenSpot-v2 inputs, seed 42, eight
   batches via --batch-count 8, two subscription CLI teachers, English output.
   About four workers claim dynamically; eight input batches create sixteen provider
   tasks. Read docs/screenspot-team-run.md. Keep pilot_dev and reserve ScreenSpot-Pro

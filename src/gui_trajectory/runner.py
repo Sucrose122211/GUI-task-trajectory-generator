@@ -11,7 +11,7 @@ from pathlib import Path
 from . import __version__
 from .data import relocate
 from .io import digest, file_digest, image_path, load_manifest, read_json, write_json, write_jsonl
-from .providers import RESOURCE, SCHEMA, ProviderError, doctor, invoke
+from .providers import REASONING_EFFORTS, RESOURCE, SCHEMA, ProviderError, doctor, invoke
 from .validation import validate_output
 
 
@@ -26,6 +26,7 @@ def generate(
     retries=1,
     dry_run=False,
     binary=None,
+    reasoning_effort=None,
 ):
     if model and model.startswith("-"):
         raise ValueError("Invalid model name")
@@ -33,6 +34,10 @@ def generate(
         raise ValueError("limit must be positive")
     if timeout <= 0 or not 0 <= retries <= 5:
         raise ValueError("timeout must be positive; retries must be between 0 and 5")
+    if reasoning_effort is not None and (
+        provider != "codex" or reasoning_effort not in REASONING_EFFORTS
+    ):
+        raise ValueError("Supported reasoning effort requires the Codex provider")
     rows = load_manifest(manifest)
     template = (RESOURCE / "teacher-v1.txt").read_text(encoding="utf-8")
     config = {
@@ -43,6 +48,8 @@ def generate(
         "schema_sha256": digest(SCHEMA),
         "point_tolerance": 0.002,
     }
+    if reasoning_effort is not None:
+        config["reasoning_effort"] = reasoning_effort
     for row in rows:
         if file_digest(image_path(manifest, row)) != row["image"]["sha256"]:
             raise ValueError(f"Image hash mismatch: {row['sample_id']}")
@@ -78,6 +85,17 @@ def generate(
                 output / "manifest.jsonl", relocate(rows, manifest, output / "manifest.jsonl")
             )
             write_json(config_path, cohort)
+        source_directory = Path(manifest).resolve().parent
+        if (source_directory / "batch-source.json").is_file():
+            # Preserve batch provenance and invalid source rows in the submitted run.
+            for name in ("batch-source.json", "manifest.prepare.json", "annotations.jsonl"):
+                source = source_directory / name
+                destination = output / "preparation" / name
+                if destination.exists() and file_digest(destination) != file_digest(source):
+                    raise ValueError("Batch preparation metadata changed; use a new run directory")
+                if not destination.exists():
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, destination)
         summary = {"generated": 0, "skipped": 0, "failed": 0, "halted": None}
         for row in rows:
             job_id = digest([row["sample_id"], config, 0])[:32]
@@ -125,6 +143,7 @@ def generate(
                             prompt,
                             timeout=timeout,
                             binary=binary,
+                            reasoning_effort=reasoning_effort,
                         )
                     result.update(
                         {
@@ -137,6 +156,8 @@ def generate(
                     )
                 except ProviderError as exc:
                     result["error"] = {"kind": exc.kind, "message": str(exc)}
+                    if exc.diagnostics is not None:
+                        result["error"]["diagnostics"] = exc.diagnostics
                 result["duration_seconds"] = round(time.monotonic() - started, 3)
                 write_json(job_dir / f"attempt-{result['attempt']:04d}.json", result)
                 write_json(result_path, result)

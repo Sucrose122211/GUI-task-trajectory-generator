@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "partition_version": 3,
+  "kind": "groundcua-lazy",
+  "campaign_id": "groundcua-team20-v1",
+  "seed": 42,
+  "providers": [
+    "codex"
+  ],
+  "plan_fingerprint": "e93daacdebd86749317a031b76909e20c05bfd33749efa108990e2e71d8e53ba",
+  "teacher_config": {
+    "codex": {
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "medium"
+    }
+  },
+  "prompt_sha256": "c99e8f6c4b525166ea20b7153512fa0fbeafd95786d5773dc7b23866280095ac",
+  "schema_sha256": "f743d3522eadeea01178c6ea03df1feaaf9137156a537112e4d9913c63c7e49e",
+  "batches": [
+    {
+      "batch_id": "0000",
+      "total": 34932
+    },
+    {
+      "batch_id": "0001",
+      "total": 34932
+    },
+    {
+      "batch_id": "0002",
+      "total": 34932
+    },
+    {
+      "batch_id": "0003",
+      "total": 34932
+    },
+    {
+      "batch_id": "0004",
+      "total": 34932
+    },
+    {
+      "batch_id": "0005",
+      "total": 34932
+    },
+    {
+      "batch_id": "0006",
+      "total": 34931
+    },
+    {
+      "batch_id": "0007",
+      "total": 34931
+    },
+    {
+      "batch_id": "0008",
+      "total": 34931
+    },
+    {
+      "batch_id": "0009",
+      "total": 34931
+    },
+    {
+      "batch_id": "0010",
+      "total": 34931
+    },
+    {
+      "batch_id": "0011",
+      "total": 34931
+    },
+    {
+      "batch_id": "0012",
+      "total": 34931
+    },
+    {
+      "batch_id": "0013",
+      "total": 34931
+    },
+    {
+      "batch_id": "0014",
+      "total": 34931
+    },
+    {
+      "batch_id": "0015",
+      "total": 34931
+    },
+    {
+      "batch_id": "0016",
+      "total": 34931
+    },
+    {
+      "batch_id": "0017",
+      "total": 34931
+    },
+    {
+      "batch_id": "0018",
+      "total": 34931
+    },
+    {
+      "batch_id": "0019",
+      "total": 34931
+    }
+  ],
+  "fingerprint": "71ad084656f836a07cb26e47f5f9734118fe0b7f70bba525cf1d4737fe062769"
+}

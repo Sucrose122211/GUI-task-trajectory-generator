@@ -4,7 +4,32 @@
 
 GUI 화면, 태스크, 정답을 Codex 또는 Claude의 구독 기반 CLI에 제공해 영어 텍스트 trajectory를 생성한다. 데이터 변환, 순차 생성과 재개, 검수, 팀별 분담과 결과 취합을 지원한다. 모델 이름을 지정하지 않으면 CLI 기본 모델을 사용한다.
 
-## 이번 팀 생성
+## 현재 브랜치: GroundCUA 20분할
+
+`codex/groundcua-adaptation`은 GroundCUA 8개 유형의 698,626개 원본 레코드를
+20개 작업으로 나눈다. 교사는 Codex GPT-6.1 Sol medium으로 통일한다.
+팀원은 이 브랜치를 clone/pull한 뒤 이전처럼 공유 시트에서 하나씩 작업을 가져간다.
+별도의 입력 ZIP은 전달하지 않고, acquire가 맡은 분할의 이미지만 준비한다.
+
+[GroundCUA 팀 실행 안내](docs/groundcua-team-run.md)와 [빠른 시작](QUICKSTART.md)을 따른다.
+공통으로 `./pipeline groundcua-setup`을 실행한 뒤 다음 명령을 사용한다.
+
+```bash
+./team --config jobs/groundcua.json join --worker member-a --provider codex
+./team --config jobs/groundcua.json acquire
+./team --config jobs/groundcua.json doctor
+./team --config jobs/groundcua.json plan
+./team --config jobs/groundcua.json run
+./team --config jobs/groundcua.json submit
+```
+
+담당자는 새 캠페인을 한 번 등록한다.
+
+```bash
+./team register --campaign configs/groundcua-team20-campaign.json
+```
+
+## 이전 ScreenSpot 팀 생성 (참고)
 
 이전 파일럿과 같은 ScreenSpot-v2의 전체 유효 입력 1,271건을 seed 42로 8묶음으로 나눈다. 팀원 약 4명이 하나씩 가져가고 끝나면 다음 묶음을 받는다. 같은 입력을 Codex와 Claude로 생성하므로 시트에는 교사별 8개, 총 16작업이 생긴다. ScreenSpot-v2는 `pilot_dev`로 유지한다.
 

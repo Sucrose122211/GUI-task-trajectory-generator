@@ -1,5 +1,35 @@
 # GUI trajectory 생성, 팀원용 빠른 시작
 
+GroundCUA 8개 유형, 전체 20분할 작업은 [GroundCUA 팀 전달 안내](docs/groundcua-team-run.md)를 따른다.
+이 브랜치를 GitHub에서 받아 기존 join/acquire/run/submit 흐름으로 작업한다.
+
+## 이 브랜치의 GroundCUA 시작 명령
+
+```bash
+git clone --branch codex/groundcua-adaptation https://github.com/Sucrose122211/GUI-task-trajectory-generator.git
+cd GUI-task-trajectory-generator
+./team setup --backend local
+./pipeline groundcua-setup
+./team --config jobs/groundcua.json join --worker member-a --provider codex
+./team --config jobs/groundcua.json acquire
+./team --config jobs/groundcua.json doctor
+./team --config jobs/groundcua.json plan
+./team --config jobs/groundcua.json run --limit 1
+./team --config jobs/groundcua.json run
+./team --config jobs/groundcua.json submit
+```
+
+member-a만 본인 ID로 바꾼다. 모델은 GPT-6.1 Sol medium으로 자동 적용된다.
+담당자는 참여 전에 한 번 `./team register --campaign configs/groundcua-team20-campaign.json`을 실행한다.
+작업이 끝나면 같은 config로 acquire를 실행해 다음 묶음을 받는다.
+전체 지시문 준비는 공통으로 하고, 이미지는 acquire 후 맡은 분할만 받는다.
+자세한 재개, 부분 제출과 한도 대응은 위 GroundCUA 안내서를 따른다.
+
+## 기존 ScreenSpot 실행 참고
+
+아래 내용은 이전 ScreenSpot 작업의 참고 자료다. 이번 GroundCUA 작업에는 위 명령과 안내서를 사용한다.
+이 브랜치에서 기존 ScreenSpot join을 사용하려면 --campaign과 --manifest를 명시해야 한다.
+
 이번 임시 운영에 한해 사용자 요청으로 루트 `.env`의 공용 팀 키와 주소를 커밋합니다. 다른 프로젝트에 적용할 일반 규칙이 아닙니다. Codex/Claude 개인 인증은 계속 제외합니다. [저장소 한정 설정 설명](docs/repository-only-settings.md)에 범위와 우선순위를 기록했습니다.
 
 GUI 화면, 지시문과 정답을 받아 영어 관찰 설명을 생성합니다. Codex 또는 Claude 구독 중 하나를 선택합니다. 모델 이름은 지정하지 않아도 됩니다.

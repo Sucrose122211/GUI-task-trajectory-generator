@@ -11,7 +11,7 @@ from .data import prepare, relocate, select_pilot
 from .fetch import fetch_screenspot
 from .io import load_manifest, read_json, write_json, write_jsonl
 from .operations import merge, shard
-from .providers import ProviderError, doctor
+from .providers import REASONING_EFFORTS, ProviderError, doctor
 from .review import export, report_summary, review
 from .runner import generate
 
@@ -23,6 +23,50 @@ def parser():
     fetch = sub.add_parser("fetch-screenspot", help="Download the official dataset (about 1.3 GB)")
     fetch.add_argument("--output", type=Path, required=True)
     fetch.add_argument("--revision", default="main")
+    ground = sub.add_parser("fetch-groundcua", help="Fetch a small official GroundCUA sample")
+    ground.add_argument("--output", type=Path, required=True)
+    ground.add_argument("--count", type=int, default=8)
+    ground.add_argument(
+        "--categories",
+        nargs="+",
+        choices=(
+            "direct_text",
+            "direct_icon",
+            "functional",
+            "direct_general_templates",
+            "direct_miscellaneous",
+            "direct_description",
+            "functional_extra",
+            "spatial",
+        ),
+        help="Instruction categories (default: all eight supported categories)",
+    )
+    ground.add_argument("--seed", type=int, default=42)
+    ground.add_argument("--revision", default="5d6845b0116029d46ec762e734701c5b8ce207c3")
+    ground_setup = sub.add_parser(
+        "groundcua-setup", help="Prepare this branch's full campaign without images"
+    )
+    ground_setup.add_argument("--output", type=Path, default=Path("data/groundcua-team20-v1"))
+    ground_setup.add_argument("--cache", type=Path, default=Path("data/groundcua-source"))
+    ground_setup.add_argument(
+        "--campaign", type=Path, default=Path("configs/groundcua-team20-campaign.json")
+    )
+    partition = sub.add_parser(
+        "groundcua-partition", help="Partition all eight instruction types without images"
+    )
+    partition.add_argument("--archive", type=Path, required=True)
+    partition.add_argument("--image-index", type=Path, required=True)
+    partition.add_argument("--output", type=Path, required=True)
+    partition.add_argument("--batch-count", type=int, default=20)
+    partition.add_argument("--seed", type=int, default=42)
+    for name, help_text in (
+        ("groundcua-batch", "Download and prepare only one GroundCUA batch; no inference"),
+        ("groundcua-bundle", "Package one batch's metadata for delivery; images downloaded later"),
+    ):
+        batch = sub.add_parser(name, help=help_text)
+        batch.add_argument("--plan", type=Path, required=True)
+        batch.add_argument("--batch", required=True, help="Four-digit batch id, e.g. 0000")
+        batch.add_argument("--output", type=Path, required=True)
     prep = sub.add_parser("prepare", help="Convert source annotations into a common manifest")
     prep.add_argument("--adapter", choices=("screenspot_v2", "os_atlas", "mapped"), required=True)
     prep.add_argument("--annotations", type=Path, required=True)
@@ -45,6 +89,11 @@ def parser():
     gen.add_argument("--manifest", type=Path, required=True)
     gen.add_argument("--provider", choices=("codex", "claude"), required=True)
     gen.add_argument("--model", help="Optional model override; otherwise use CLI default")
+    gen.add_argument(
+        "--reasoning-effort",
+        choices=REASONING_EFFORTS,
+        help="Explicit Codex reasoning effort, recorded with each result",
+    )
     gen.add_argument("--output", type=Path, required=True)
     gen.add_argument("--limit", type=int)
     gen.add_argument("--timeout", type=int, default=300)
@@ -134,6 +183,8 @@ def parser():
         "--providers", nargs="+", choices=("codex", "claude"), default=["codex", "claude"]
     )
     campaign.add_argument("--output", type=Path, required=True)
+    campaign.add_argument("--model", help="Fixed Codex model for all campaign workers")
+    campaign.add_argument("--reasoning-effort", choices=REASONING_EFFORTS)
     return root
 
 
@@ -147,9 +198,37 @@ def dispatch(args):
             args.batch_size,
             args.providers,
             batch_count=args.batch_count,
+            model=args.model,
+            reasoning_effort=args.reasoning_effort,
         )
     if args.command == "fetch-screenspot":
         return fetch_screenspot(args.output, args.revision)
+    if args.command == "fetch-groundcua":
+        from .groundcua import fetch_groundcua
+
+        return fetch_groundcua(args.output, args.count, args.seed, args.revision, args.categories)
+    if args.command == "groundcua-partition":
+        from .groundcua_distribution import partition_groundcua
+
+        return partition_groundcua(
+            args.archive, args.image_index, args.output, args.batch_count, args.seed
+        )
+    if args.command == "groundcua-setup":
+        from .groundcua_distribution import setup_groundcua
+
+        catalog = read_json(args.campaign)
+        result = setup_groundcua(args.output, args.cache, catalog["plan_fingerprint"])
+        from .campaign import load_campaign
+
+        load_campaign(args.campaign, args.output / "plan.json")
+        return result
+    if args.command in ("groundcua-batch", "groundcua-bundle"):
+        from .groundcua_distribution import bundle_groundcua_batch, prepare_groundcua_batch
+
+        operation = (
+            prepare_groundcua_batch if args.command == "groundcua-batch" else bundle_groundcua_batch
+        )
+        return operation(args.plan, args.batch, args.output)
     if args.command == "prepare":
         if args.adapter == "mapped" and not args.mapping:
             raise ValueError("mapped adapter requires --mapping")
@@ -191,6 +270,7 @@ def dispatch(args):
             timeout=args.timeout,
             retries=args.retries,
             dry_run=args.dry_run,
+            reasoning_effort=args.reasoning_effort,
         )
     if args.command == "review":
         return review(args.run, args.output)

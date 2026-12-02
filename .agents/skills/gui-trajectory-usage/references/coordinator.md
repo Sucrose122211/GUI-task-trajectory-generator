@@ -1,5 +1,14 @@
 # 담당자 사용법
 
+## 브랜치의 현재 캠페인 확인
+
+`configs/groundcua-team20-campaign.json`이 있으면 현재 작업은 GroundCUA 8개 유형,
+698,626개 원본 레코드, 20분할, Codex GPT-6.1 Sol medium이다.
+이 경우 `docs/groundcua-team-run.md`를 읽고 해당 역할의 절차를 설명한다.
+GitHub 브랜치를 받아 groundcua-setup 후 기존 join/acquire/run/submit을 사용하며 입력 ZIP을 배정하지 않는다.
+아래 ScreenSpot 수치와 기본 경로를 현재 GroundCUA 작업에 적용하지 않는다.
+해당 설정 파일이 없고 기존 ScreenSpot 작업을 요청한 경우 아래 절차를 사용한다.
+
 기본은 공통 전체 데이터, 시드로 고정한 campaign과 공유 시트 자동 배정이다. 입력을 팀원별 ZIP으로 미리 나누거나 진행표를 직접 관리할 필요가 없다. 팀원이 문서를 편집하는 단계를 요구하지 않는다.
 
 ## 1. 저장소와 데이터 준비

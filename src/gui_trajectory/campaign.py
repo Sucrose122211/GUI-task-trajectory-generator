@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .data import screen_groups
 from .io import digest, file_digest, image_path, load_manifest, read_json, write_json
-from .providers import RESOURCE, SCHEMA
+from .providers import REASONING_EFFORTS, RESOURCE, SCHEMA
 
 
 def manifest_identity(rows):
@@ -18,7 +18,15 @@ def manifest_identity(rows):
 
 
 def build_campaign(
-    manifest, name, seed=42, batch_size=30, providers=("codex", "claude"), *, batch_count=None
+    manifest,
+    name,
+    seed=42,
+    batch_size=30,
+    providers=("codex", "claude"),
+    *,
+    batch_count=None,
+    model=None,
+    reasoning_effort=None,
 ):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name):
         raise ValueError("Campaign name must use 1-64 letters, digits, underscores or hyphens")
@@ -34,6 +42,7 @@ def build_campaign(
         or set(providers) - {"codex", "claude"}
     ):
         raise ValueError("Select unique codex/claude providers")
+    teacher = teacher_settings(providers, model, reasoning_effort)
     rows = load_manifest(manifest)
     if not rows:
         raise ValueError("Cannot distribute an empty manifest")
@@ -78,6 +87,8 @@ def build_campaign(
     }
     if batch_count is not None:
         result["batch_count"] = batch_count
+    if teacher:
+        result["teacher_config"] = teacher
     result["fingerprint"] = digest(result)
     return result
 
@@ -88,12 +99,24 @@ def load_campaign(path, manifest=None):
         {key: value for key, value in catalog.items() if key != "fingerprint"}
     ):
         raise ValueError("Campaign catalog fingerprint mismatch")
-    if catalog.get("schema_version") != 1 or catalog.get("partition_version") not in (1, 2):
+    if catalog.get("schema_version") != 1 or catalog.get("partition_version") not in (1, 2, 3):
         raise ValueError("Unsupported campaign format")
+    specified = catalog.get("teacher_config", {}).get("codex", {})
+    expected_teacher = teacher_settings(
+        catalog["providers"], specified.get("model"), specified.get("reasoning_effort")
+    )
+    if catalog.get("teacher_config", {}) != expected_teacher:
+        raise ValueError("Unsupported campaign teacher settings")
     if catalog["prompt_sha256"] != digest(
         (RESOURCE / "teacher-v1.txt").read_text(encoding="utf-8")
     ) or catalog["schema_sha256"] != digest(SCHEMA):
         raise ValueError("Prompt or response schema changed; use the campaign's code version")
+    if catalog["partition_version"] == 3:
+        if catalog.get("kind") != "groundcua-lazy" or catalog["providers"] != ["codex"]:
+            raise ValueError("Unsupported lazy campaign")
+        if manifest is not None and groundcua_campaign(manifest, catalog["campaign_id"]) != catalog:
+            raise ValueError("GroundCUA plan differs from this campaign")
+        return catalog
     if manifest is not None:
         rebuilt = build_campaign(
             manifest,
@@ -102,10 +125,37 @@ def load_campaign(path, manifest=None):
             catalog["batch_size"],
             catalog["providers"],
             batch_count=catalog.get("batch_count"),
+            model=specified.get("model"),
+            reasoning_effort=specified.get("reasoning_effort"),
         )
         if rebuilt != catalog:
             raise ValueError("Dataset, partition or prompt differs from this campaign")
     return catalog
+
+
+def groundcua_campaign(plan_path, name="groundcua-team20-v1"):
+    from .groundcua_distribution import load_plan
+
+    plan = load_plan(plan_path)
+    catalog = {
+        "schema_version": 1,
+        "partition_version": 3,
+        "kind": "groundcua-lazy",
+        "campaign_id": name,
+        "seed": plan["seed"],
+        "providers": ["codex"],
+        "plan_fingerprint": plan["fingerprint"],
+        "teacher_config": {"codex": {k: plan["teacher"][k] for k in ("model", "reasoning_effort")}},
+        "prompt_sha256": digest((RESOURCE / "teacher-v1.txt").read_text(encoding="utf-8")),
+        "schema_sha256": digest(SCHEMA),
+        "batches": [{"batch_id": b["batch_id"], "total": b["records"]} for b in plan["batches"]],
+    }
+    catalog["fingerprint"] = digest(catalog)
+    return catalog
+
+
+def batch_total(batch):
+    return batch["total"] if "total" in batch else len(batch["sample_ids"])
 
 
 def create_campaign(
@@ -117,10 +167,21 @@ def create_campaign(
     providers=("codex", "claude"),
     *,
     batch_count=None,
+    model=None,
+    reasoning_effort=None,
 ):
     if Path(output).exists():
         raise ValueError("Campaign already exists; use a new filename")
-    catalog = build_campaign(manifest, name, seed, batch_size, providers, batch_count=batch_count)
+    catalog = build_campaign(
+        manifest,
+        name,
+        seed,
+        batch_size,
+        providers,
+        batch_count=batch_count,
+        model=model,
+        reasoning_effort=reasoning_effort,
+    )
     write_json(output, catalog)
     return {
         "campaign": str(output),
@@ -129,3 +190,20 @@ def create_campaign(
         "tasks": len(catalog["batches"]) * len(catalog["providers"]),
         "fingerprint": catalog["fingerprint"],
     }
+
+
+def teacher_settings(providers, model=None, reasoning_effort=None):
+    if model is None and reasoning_effort is None:
+        return {}
+    if set(providers) != {"codex"}:
+        raise ValueError("Explicit campaign model/effort currently requires codex only")
+    if model is not None and (not isinstance(model, str) or not model or model.startswith("-")):
+        raise ValueError("Invalid campaign model")
+    if reasoning_effort is not None and reasoning_effort not in REASONING_EFFORTS:
+        raise ValueError("Invalid campaign reasoning effort")
+    values = {}
+    if model is not None:
+        values["model"] = model
+    if reasoning_effort is not None:
+        values["reasoning_effort"] = reasoning_effort
+    return {"codex": values}

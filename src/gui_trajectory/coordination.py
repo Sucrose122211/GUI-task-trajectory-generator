@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -11,9 +12,9 @@ import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 
-from .campaign import load_campaign, manifest_identity
+from .campaign import batch_total, load_campaign, manifest_identity
 from .data import relocate
-from .io import digest, load_manifest, read_json, write_json, write_jsonl
+from .io import digest, file_digest, load_manifest, read_json, write_json, write_jsonl
 from .review import results
 
 
@@ -101,6 +102,103 @@ def load_state(root, config):
     return read_json(state_path(root, config))
 
 
+def prepare_groundcua_assignment(root, plan, batch_id, output):
+    command = [
+        str(root / "pipeline"),
+        "groundcua-batch",
+        "--plan",
+        str(plan),
+        "--batch",
+        batch_id,
+        "--output",
+        str(output),
+    ]
+    if subprocess.run(command, cwd=root).returncode:
+        raise ValueError("배정은 보존했습니다. 이미지 준비를 재개하려면 acquire를 다시 실행하세요.")
+
+
+def acquire_groundcua(root, config, path, state, catalog, batch, claim):
+    batch_id = batch["batch_id"]
+    state["assignment"] = {
+        "batch_id": batch_id,
+        "claim": claim,
+        "phase": "reserved",
+        "ready": False,
+    }
+    save_state(path, state)
+    prepared = root / "data" / catalog["campaign_id"] / "prepared" / batch_id
+    prepare_groundcua_assignment(root, root / state["manifest"], batch_id, prepared)
+    rows = load_manifest(prepared / "manifest.jsonl")
+    report = read_json(prepared / "manifest.prepare.json")
+    if report["valid"] != len(rows) or report["valid"] + report["invalid"] != batch_total(batch):
+        raise ValueError("Prepared GroundCUA counts differ from the assigned batch")
+    directory = root / "runs" / catalog["campaign_id"] / state["provider"] / f"{batch_id}-{claim}"
+    state["assignment"].update(
+        manifest_identity=manifest_identity(rows), source_excluded=report["invalid"]
+    )
+    write_json(
+        config,
+        {
+            "schema_version": 1,
+            "provider": state["provider"],
+            "manifest": os.path.relpath(prepared / "manifest.jsonl", config.parent),
+            "output": os.path.relpath(directory, config.parent),
+            "timeout": 300,
+            "retries": 1,
+            **catalog["teacher_config"][state["provider"]],
+        },
+    )
+    state["assignment"]["ready"] = True
+    save_state(path, state)
+    return {
+        "batch": batch_id,
+        "provider": state["provider"],
+        "samples": len(rows),
+        "raw_records": batch_total(batch),
+        "source_excluded": report["invalid"],
+        "next": "./team plan",
+    }
+
+
+def validate_groundcua_assignment(root, config, state, catalog):
+    from .groundcua_distribution import batch_files
+
+    load_campaign(root / state["catalog"], root / state["manifest"])
+    assignment = state["assignment"]
+    if not assignment.get("ready"):
+        raise ValueError("이미지 준비가 완료되지 않았습니다. acquire를 다시 실행하세요.")
+    batch_id = assignment["batch_id"]
+    batch = next(b for b in catalog["batches"] if b["batch_id"] == batch_id)
+    plan, _, source = batch_files(root / state["manifest"], batch_id)
+    prepared = root / "data" / catalog["campaign_id"] / "prepared" / batch_id
+    job = read_json(config)
+    rows = load_manifest(prepared / "manifest.jsonl")
+    report = read_json(prepared / "manifest.prepare.json")
+    settings = catalog["teacher_config"][state["provider"]]
+    output = (
+        root
+        / "runs"
+        / catalog["campaign_id"]
+        / state["provider"]
+        / f"{batch_id}-{assignment['claim']}"
+    )
+    if (
+        (config.parent / job["manifest"]).resolve() != (prepared / "manifest.jsonl").resolve()
+        or manifest_identity(rows) != assignment["manifest_identity"]
+        or file_digest(prepared / "annotations.jsonl") != file_digest(source / "annotations.jsonl")
+        or read_json(prepared / "batch-source.json")
+        != {"fingerprint": plan["fingerprint"], "batch_id": batch_id}
+        or report["valid"] != len(rows)
+        or report["valid"] + report["invalid"] != batch_total(batch)
+        or report["invalid"] != assignment["source_excluded"]
+        or any(job.get(k) != v for k, v in settings.items())
+        or job["provider"] != state["provider"]
+        or (config.parent / job["output"]).resolve() != output
+    ):
+        raise ValueError("배정된 GroundCUA 입력, 교사 설정 또는 경로가 변경되었습니다.")
+    return job, batch
+
+
 def remote(state, catalog, action, **payload):
     return request(
         state["endpoint"],
@@ -133,7 +231,9 @@ def acquire(root, config):
     old = state["assignment"]
     if old and old["claim"] == claim and old.get("ready"):
         validate_assignment(root, config, state, catalog)
-        return {"resumed": True, "batch": batch_id, "samples": len(batch["sample_ids"])}
+        return {"resumed": True, "batch": batch_id, "samples": batch_total(batch)}
+    if catalog.get("kind") == "groundcua-lazy":
+        return acquire_groundcua(root, config, path, state, catalog, batch, claim)
     directory = root / "runs" / catalog["campaign_id"] / state["provider"] / f"{batch_id}-{claim}"
     manifest = root / ".team/inputs" / f"{claim}.jsonl"
     selected = set(batch["sample_ids"])
@@ -158,6 +258,7 @@ def acquire(root, config):
             "model": None,
             "timeout": 300,
             "retries": 1,
+            **catalog.get("teacher_config", {}).get(state["provider"], {}),
         },
     )
     state["assignment"]["ready"] = True
@@ -176,6 +277,8 @@ def validate_assignment(root, config, state=None, catalog=None):
     assignment = state["assignment"]
     if not assignment:
         raise ValueError("먼저 ./team acquire로 작업을 받으세요.")
+    if catalog.get("kind") == "groundcua-lazy":
+        return validate_groundcua_assignment(root, config, state, catalog)
     job = read_json(config)
     batch = next(b for b in catalog["batches"] if b["batch_id"] == assignment["batch_id"])
     rows = load_manifest(config.parent / job["manifest"])
@@ -194,7 +297,10 @@ def validate_assignment(root, config, state=None, catalog=None):
     if (
         manifest_identity(rows) != manifest_identity(expected)
         or job["provider"] != state["provider"]
-        or job.get("model") is not None
+        or job.get("model")
+        != catalog.get("teacher_config", {}).get(state["provider"], {}).get("model")
+        or job.get("reasoning_effort")
+        != catalog.get("teacher_config", {}).get(state["provider"], {}).get("reasoning_effort")
         or (config.parent / job["output"]).resolve() != output
     ):
         raise ValueError("배정된 입력, 교사 또는 결과 경로가 변경되었습니다.")
@@ -203,19 +309,31 @@ def validate_assignment(root, config, state=None, catalog=None):
 
 def progress(root, config, state):
     job, batch = validate_assignment(root, config, state)
-    expected = set(batch["sample_ids"])
+    lazy = "total" in batch
+    expected = (
+        {r["sample_id"] for r in load_manifest(config.parent / job["manifest"])}
+        if lazy
+        else set(batch["sample_ids"])
+    )
     saved = results(config.parent / job["output"])
     by_sample = {}
     for result in saved:
         if result["sample_id"] not in expected or result["sample_id"] in by_sample:
             raise ValueError("배정과 일치하지 않거나 중복된 생성 결과입니다.")
         by_sample[result["sample_id"]] = result
-    completed = sum(r["state"] == "completed" for r in saved)
-    failed = len(saved) - completed
+        if lazy and any(
+            result.get("config", {}).get(key) != job.get(key)
+            for key in ("model", "reasoning_effort")
+        ):
+            raise ValueError("생성 결과의 모델 또는 추론 설정이 배정과 다릅니다.")
+    generated = sum(r["state"] == "completed" for r in saved)
+    excluded = state["assignment"].get("source_excluded", 0)
+    completed = generated + excluded
+    failed = len(saved) - generated
     valid = sum(
         r["state"] == "completed" and r.get("validation", {}).get("valid", False) for r in saved
     )
-    total = len(expected)
+    total = batch_total(batch)
     phase = state["assignment"]["phase"]
     if phase == "submitted" and completed == total:
         status = "submitted"
@@ -225,7 +343,10 @@ def progress(root, config, state):
         status = "running"
     else:
         status = "paused" if saved else "reserved"
-    return {"completed": completed, "failed": failed, "valid": valid, "status": status}
+    result = {"completed": completed, "failed": failed, "valid": valid, "status": status}
+    if lazy:
+        result.update(generated=generated, source_excluded=excluded)
+    return result
 
 
 def synchronize(root, config, *, phase=None, archive=None, result_url=None, strict=False):
@@ -290,8 +411,8 @@ def relinquish(root, config):
     catalog = load_campaign(root / state["catalog"])
     if not state["assignment"]:
         raise ValueError("반납할 배정이 없습니다.")
-    current = progress(root, config, state)
-    if current["completed"] or current["failed"]:
+    current = progress(root, config, state) if state["assignment"].get("ready") else {}
+    if current.get("completed") or current.get("failed"):
         raise ValueError(
             "생성 결과가 있는 작업은 반납할 수 없습니다. 재개하거나 담당자에게 알려주세요."
         )

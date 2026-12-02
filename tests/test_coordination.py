@@ -187,6 +187,74 @@ class CoordinationTest(unittest.TestCase):
         self.assertTrue(coordination.synchronize(self.root, self.config)["synced"])
         self.assertFalse(coordination.load_state(self.root, self.config)["pending_sync"])
 
+    def test_twenty_batches_keep_whole_screens_and_fixed_teacher(self):
+        images = self.root / "data/twenty"
+        images.mkdir()
+        annotations = []
+        for index in range(40):
+            Image.new("RGB", (100, 100), (index * 5, 80, 120)).save(images / f"{index}.png")
+            for label in ("Save", "Cancel"):
+                annotations.append(
+                    {"image": f"{index}.png", "query": label, "box": [40, 40, 20, 20]}
+                )
+        write_json(images / "annotations.json", annotations)
+        manifest = self.root / "data/twenty.jsonl"
+        prepare(
+            images / "annotations.json",
+            images,
+            manifest,
+            "mapped",
+            "synthetic/twenty",
+            "fixture",
+            "pilot_dev",
+            {
+                "image": "image",
+                "instruction": "query",
+                "bbox": "box",
+                "bbox_format": "xywh",
+                "units": "pixels",
+            },
+        )
+        output = self.root / "data/twenty-campaign.json"
+        summary = create_campaign(
+            manifest,
+            output,
+            "twenty",
+            providers=("codex",),
+            batch_count=20,
+            model="gpt-6.1-sol",
+            reasoning_effort="medium",
+        )
+        self.assertEqual(summary["sizes"], [4] * 20)
+        self.assertEqual(summary["tasks"], 20)
+        catalog = load_campaign(output, manifest)
+        owners = {sid: b["batch_id"] for b in catalog["batches"] for sid in b["sample_ids"]}
+        self.assertEqual(len(owners), 80)
+        groups = {}
+        for row in load_manifest(manifest):
+            groups.setdefault(row["group_id"], set()).add(owners[row["sample_id"]])
+        self.assertTrue(all(len(v) == 1 for v in groups.values()))
+        other = build_campaign(
+            manifest,
+            "twenty",
+            providers=("codex",),
+            batch_count=20,
+            model="gpt-6.1-sol",
+            reasoning_effort="high",
+        )
+        self.assertNotEqual(catalog["fingerprint"], other["fingerprint"])
+        self.manifest, self.campaign = manifest, output
+        self.join()
+        coordination.acquire(self.root, self.config)
+        job = read_json(self.config)
+        self.assertEqual(job["model"], "gpt-6.1-sol")
+        self.assertEqual(job["reasoning_effort"], "medium")
+        coordination.validate_assignment(self.root, self.config)
+        job["reasoning_effort"] = "high"
+        write_json(self.config, job)
+        with self.assertRaisesRegex(ValueError, "변경"):
+            coordination.validate_assignment(self.root, self.config)
+
     def test_modified_job_rejected_and_session_lock_prevents_overlapping_commands(self):
         self.join()
         coordination.acquire(self.root, self.config)
@@ -219,10 +287,21 @@ class CoordinationTest(unittest.TestCase):
             self.assertEqual(shared_connection()["GUI_TEAM_KEY"], "override")
 
     def test_worker_commands_update_sheet_without_manual_editing(self):
+        write_json(
+            self.campaign,
+            build_campaign(
+                self.manifest,
+                "demo",
+                providers=("codex",),
+                batch_size=1,
+                model="gpt-6.1-sol",
+                reasoning_effort="medium",
+            ),
+        )
         environment = {
             **os.environ,
             "GUI_TEST_COUNTER": str(self.root / "calls"),
-            "GUI_TEST_SCENARIO": "success",
+            "GUI_TEST_SCENARIO": "fixed_campaign",
         }
         environment.pop("GUI_TEAM_KEY", None)
         environment.pop("GUI_TEAM_URL", None)
@@ -271,7 +350,10 @@ class CoordinationTest(unittest.TestCase):
             "codex",
         )
         run("acquire")
-        run("plan")
+        self.assertEqual(read_json(self.config)["model"], "gpt-6.1-sol")
+        self.assertEqual(read_json(self.config)["reasoning_effort"], "medium")
+        planned = run("plan")
+        self.assertIn('"reasoning_effort": "medium"', planned)
         run("run", "--limit", "1")
         self.assertEqual(self.status, "paused")
         self.offline = True

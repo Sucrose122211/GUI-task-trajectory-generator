@@ -8,10 +8,12 @@ import signal
 import subprocess
 from pathlib import Path
 
+from .diagnostics import summarize
 from .io import read_json
 
 RESOURCE = Path(__file__).parent / "resources"
 SCHEMA = read_json(RESOURCE / "teacher.schema.json")
+REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 AUTH_ENV = {
     "OPENAI_API_KEY",
     "CODEX_API_KEY",
@@ -30,9 +32,10 @@ AUTH_ENV = {
 
 
 class ProviderError(RuntimeError):
-    def __init__(self, kind, message):
+    def __init__(self, kind, message, diagnostics=None):
         super().__init__(message)
         self.kind = kind
+        self.diagnostics = diagnostics
 
 
 def subscription_env():
@@ -58,13 +61,17 @@ def process(command, *, cwd=None, prompt=None, timeout=30):
     except (subprocess.TimeoutExpired, KeyboardInterrupt) as exc:
         os.killpg(child.pid, signal.SIGTERM)
         try:
-            child.communicate(timeout=5)
+            stdout, stderr = child.communicate(timeout=5)
         except subprocess.TimeoutExpired:
             os.killpg(child.pid, signal.SIGKILL)
-            child.communicate()
+            stdout, stderr = child.communicate()
         if isinstance(exc, KeyboardInterrupt):
             raise
-        raise ProviderError("timeout", "Teacher CLI exceeded the per-sample timeout") from exc
+        detail = summarize(stdout, stderr, exit_code=child.returncode, timed_out=True)
+        detail["final_output_present"] = bool(cwd and (Path(cwd) / "final.json").exists())
+        raise ProviderError(
+            "timeout", "Teacher CLI exceeded the per-sample timeout", detail
+        ) from exc
     return child.returncode, stdout, stderr
 
 
@@ -115,6 +122,8 @@ def classify_failure(text):
         t in value
         for t in (
             "model not found",
+            "model_not_found",
+            "model_not_in_accessible_catalog",
             "model is not available",
             "unsupported model",
             "model does not exist",
@@ -169,34 +178,42 @@ def screenshot(work):
     return images[0]
 
 
-def codex_command(binary, model, work):
-    return [
-        binary,
-        "exec",
-        "--ignore-user-config",
-        "--ephemeral",
-        "--skip-git-repo-check",
-        "--sandbox",
-        "read-only",
-        "--config",
-        'forced_login_method="chatgpt"',
-        "--config",
-        'model_provider="openai"',
-        "--config",
-        'web_search="disabled"',
-        "--config",
-        "features.shell_tool=false",
-        "--config",
-        "project_doc_max_bytes=0",
-        "--image",
-        str(screenshot(work)),
-        "--output-schema",
-        str(work / "schema.json"),
-        "--output-last-message",
-        str(work / "final.json"),
-        "--json",
-        "-",
-    ] + (["--model", model] if model else [])
+def codex_command(binary, model, work, reasoning_effort=None):
+    return (
+        [
+            binary,
+            "exec",
+            "--ignore-user-config",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "--sandbox",
+            "read-only",
+            "--config",
+            'forced_login_method="chatgpt"',
+            "--config",
+            'model_provider="openai"',
+            "--config",
+            'web_search="disabled"',
+            "--config",
+            "features.shell_tool=false",
+            "--config",
+            "project_doc_max_bytes=0",
+            "--image",
+            str(screenshot(work)),
+            "--output-schema",
+            str(work / "schema.json"),
+            "--output-last-message",
+            str(work / "final.json"),
+            "--json",
+            "-",
+        ]
+        + (["--model", model] if model else [])
+        + (
+            ["--config", f"model_reasoning_effort={json.dumps(reasoning_effort)}"]
+            if reasoning_effort is not None
+            else []
+        )
+    )
 
 
 def claude_command(binary, model, work):
@@ -273,9 +290,17 @@ def inspect_claude(events, work):
     return payload, metadata, audit
 
 
-def invoke(provider, model, work, prompt, *, timeout=300, binary=None):
+def invoke(provider, model, work, prompt, *, timeout=300, binary=None, reasoning_effort=None):
     binary = binary or provider
-    command = (codex_command if provider == "codex" else claude_command)(binary, model, work)
+    if reasoning_effort is not None and (
+        provider != "codex" or reasoning_effort not in REASONING_EFFORTS
+    ):
+        raise ValueError("Supported reasoning effort requires the Codex provider")
+    command = (
+        codex_command(binary, model, work, reasoning_effort)
+        if provider == "codex"
+        else claude_command(binary, model, work)
+    )
     if provider == "claude":
         prompt = f"Read the image file {screenshot(work)} using Read.\n\n" + prompt
     code, stdout, stderr = process(command, cwd=work, prompt=prompt, timeout=timeout)
@@ -283,9 +308,13 @@ def invoke(provider, model, work, prompt, *, timeout=300, binary=None):
     failure = code != 0 or any(e.get("type") in ("error", "turn.failed") for e in events)
     if failure:
         kind = classify_failure(stdout + stderr)
-        raise ProviderError(kind, f"{provider} reported a {kind} failure")
+        raise ProviderError(
+            kind, f"{provider} reported a {kind} failure", summarize(stdout, stderr, exit_code=code)
+        )
     if provider == "claude":
-        return inspect_claude(events, work)
+        payload, metadata, audit = inspect_claude(events, work)
+        metadata["diagnostics"] = summarize(stdout, stderr, exit_code=code)
+        return payload, metadata, audit
     audit, metadata = [{"image": "initial_attachment"}], {"observed_models": []}
     model_match = re.search(r"(?m)^model:\s*([a-zA-Z0-9._:/-]+)", stderr)
     if model_match:
@@ -302,4 +331,5 @@ def invoke(provider, model, work, prompt, *, timeout=300, binary=None):
         payload = read_json(work / "final.json")
     except ValueError as exc:
         raise ProviderError("output", "Codex final output was not valid JSON") from exc
+    metadata["diagnostics"] = summarize(stdout, stderr, exit_code=code)
     return payload, metadata, audit

@@ -27,7 +27,37 @@ else:
     if scenario == "limit":
         print(json.dumps({"type": "error", "message": "Usage limit reached"}))
         sys.exit(1)
-    if scenario == "timeout":
+    if scenario == "model_unavailable":
+        print(
+            json.dumps(
+                {
+                    "type": "error",
+                    "message": {
+                        "code": "model_not_found",
+                        "subreason": "model_not_in_accessible_catalog",
+                    },
+                }
+            )
+        )
+        sys.exit(1)
+    if scenario == "timeout_diagnostics":
+        print(json.dumps({"type": "thread.started", "thread_id": "PRIVATE_THREAD"}), flush=True)
+        print(json.dumps({"type": "turn.started"}), flush=True)
+        print(
+            json.dumps(
+                {
+                    "type": "item.started",
+                    "item": {"type": "reasoning", "text": "PRIVATE_REASONING_SENTINEL"},
+                }
+            ),
+            flush=True,
+        )
+        print(
+            "retrying: stream disconnected HTTP 503 Bearer PRIVATE_TOKEN",
+            file=sys.stderr,
+            flush=True,
+        )
+    if scenario in ("timeout", "timeout_diagnostics"):
         __import__("time").sleep(60)
     payload = {
         "status": "ok",
@@ -41,6 +71,15 @@ else:
     if scenario == "invalid":
         payload["final_click"] = {"x": 0.95, "y": 0.95}
     if "exec" in args:
+        if scenario == "reasoning":
+            assert args[args.index("--model") + 1] == "gpt-6.2-sol"
+            assert 'model_reasoning_effort="medium"' in args
+        if scenario in ("fixed_campaign", "fixed_reference"):
+            assert args[args.index("--model") + 1] == "gpt-6.1-sol"
+            assert 'model_reasoning_effort="medium"' in args
+        if scenario == "fixed_reference":
+            reference = json.loads(prompt.split("Reference answer: ", 1)[1].splitlines()[0])
+            payload["final_click"] = dict(zip(("x", "y"), reference["point"], strict=True))
         image = Path(args[args.index("--image") + 1])
         assert image.is_file() and "Reference answer" in prompt
         if scenario == "tool":

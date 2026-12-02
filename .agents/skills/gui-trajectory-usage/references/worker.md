@@ -1,5 +1,14 @@
 # 팀원 사용법
 
+## 브랜치의 현재 캠페인 확인
+
+`configs/groundcua-team20-campaign.json`이 있으면 현재 작업은 GroundCUA 8개 유형,
+698,626개 원본 레코드, 20분할, Codex GPT-6.1 Sol medium이다.
+이 경우 `docs/groundcua-team-run.md`를 읽고 해당 역할의 절차를 설명한다.
+GitHub 브랜치를 받아 groundcua-setup 후 기존 join/acquire/run/submit을 사용하며 입력 ZIP을 배정하지 않는다.
+아래 ScreenSpot 수치와 기본 경로를 현재 GroundCUA 작업에 적용하지 않는다.
+해당 설정 파일이 없고 기존 ScreenSpot 작업을 요청한 경우 아래 절차를 사용한다.
+
 이번 실행은 ScreenSpot-v2 전체 유효 입력 1,271건, seed 42, 8묶음이다. 약 4명이 하나씩 가져가며 두 교사 기준으로 시트에는 총 16작업이 생긴다. 기본 절차는 공유 시트 자동 배정이다. 아래는 Codex 담당자 member-a의 예시이며 실제 데이터 경로와 URL로 바꾼다. 팀원은 시트나 점수 CSV를 편집하지 않는다.
 
 ## 1. 공통 정보 받기

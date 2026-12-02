@@ -233,9 +233,64 @@ class PipelineTest(unittest.TestCase):
             self.manifest, "codex", None, self.root / "default", binary=str(self.fake), retries=0
         )
         self.assertEqual(result["generated"], 1)
-        self.assertEqual(
-            read_json(self.root / "default/run.json")["config"]["model"], "cli_default"
-        )
+        config = read_json(self.root / "default/run.json")["config"]
+        self.assertEqual(config["model"], "cli_default")
+        self.assertNotIn("reasoning_effort", config)
+
+    def test_explicit_reasoning_reaches_cli_and_prevents_mixed_effort_resume(self):
+        self.prepare_samples(1)
+        with patch.dict(os.environ, {"GUI_TEST_SCENARIO": "reasoning"}):
+            result = generate(
+                self.manifest,
+                "codex",
+                "gpt-6.2-sol",
+                self.root / "medium",
+                reasoning_effort="medium",
+                binary=str(self.fake),
+                retries=0,
+            )
+        self.assertEqual(result["generated"], 1)
+        job = read_json(next((self.root / "medium/jobs").glob("*/result.json")))
+        self.assertEqual(job["usage"]["diagnostics"]["exit_code"], 0)
+        self.assertEqual(job["config"]["model"], "gpt-6.2-sol")
+        self.assertEqual(job["config"]["reasoning_effort"], "medium")
+        with self.assertRaisesRegex(ValueError, "settings.*changed"):
+            generate(
+                self.manifest,
+                "codex",
+                "gpt-6.2-sol",
+                self.root / "medium",
+                reasoning_effort="high",
+                binary=str(self.fake),
+            )
+        self.assertEqual(self.counter.read_text(), "1")
+        for provider, effort in (("claude", "medium"), ("codex", "invalid")):
+            with self.subTest(provider=provider, effort=effort), self.assertRaises(ValueError):
+                generate(
+                    self.manifest,
+                    provider,
+                    "gpt-6.2-sol",
+                    self.root / "bad",
+                    reasoning_effort=effort,
+                    dry_run=True,
+                )
+
+    def test_unavailable_explicit_model_halts_before_remaining_samples(self):
+        self.prepare_samples(2)
+        with patch.dict(os.environ, {"GUI_TEST_SCENARIO": "model_unavailable"}):
+            result = generate(
+                self.manifest,
+                "codex",
+                "gpt-6.2-sol",
+                self.root / "unavailable",
+                reasoning_effort="medium",
+                binary=str(self.fake),
+                retries=0,
+            )
+        self.assertEqual(result["halted"], "setup")
+        self.assertEqual(result["generated"], 0)
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(self.counter.read_text(), "1")
 
     def test_timeout_is_recorded_without_leaving_a_live_child(self):
         self.prepare_samples(1)
@@ -244,6 +299,22 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(result["failed"], 1)
         saved = next((self.root / "run").glob("jobs/*/result.json"))
         self.assertEqual(read_json(saved)["error"]["kind"], "timeout")
+
+    def test_timeout_preserves_only_safe_progress_and_connection_diagnostics(self):
+        self.prepare_samples(1)
+        with patch.dict(os.environ, {"GUI_TEST_SCENARIO": "timeout_diagnostics"}):
+            result = self.run_teacher(timeout=0.5)
+        self.assertEqual(result["failed"], 1)
+        saved = next((self.root / "run").glob("jobs/*/result.json"))
+        detail = read_json(saved)["error"]["diagnostics"]
+        self.assertTrue(detail["timed_out"])
+        self.assertEqual(detail["last_event"], "item.started")
+        self.assertEqual(detail["item_counts"], {"reasoning": 1})
+        self.assertEqual(detail["http_error_statuses"], [503])
+        self.assertEqual(detail["connection_markers"]["retrying"], 1)
+        self.assertFalse(detail["final_output_present"])
+        for path in (self.root / "run").rglob("*.json"):
+            self.assertNotIn("PRIVATE_", path.read_text())
 
     def test_codex_generation_resumes_and_keeps_private_events_out(self):
         self.prepare_samples()

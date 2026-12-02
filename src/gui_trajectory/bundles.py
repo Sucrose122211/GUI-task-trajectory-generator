@@ -34,6 +34,8 @@ SOURCE_FILES = (
     "docs/pipeline-usage.md",
     "docs/agent-manual.md",
     "docs/dataset-adaptation.md",
+    "docs/groundcua-pilot.md",
+    "docs/groundcua-team-run.md",
     "docs/github-distribution.md",
     "docs/usage-skill.md",
     "docs/shared-assignment.md",
@@ -48,6 +50,7 @@ SOURCE_FILES = (
     ".agents/skills/gui-trajectory-usage/references/worker.md",
     ".claude/skills/사용법/SKILL.md",
     "configs/mapped-example.json",
+    "configs/groundcua-team20-campaign.json",
     "examples/demo/annotations.json",
     "examples/demo/mapping.json",
     "examples/demo/images/toolbar.png",
@@ -148,6 +151,10 @@ def bundle_run(run, output):
     scores = run / "review/scores.csv"
     if scores.exists():
         files["review/scores.csv"] = scores
+    for name in ("batch-source.json", "manifest.prepare.json", "annotations.jsonl"):
+        path = run / "preparation" / name
+        if path.is_file():
+            files[f"preparation/{name}"] = path
     files["README.txt"] = (
         b"This is a portable run with original images and latest results.\n"
         b"Extract all teammate archives under runs/incoming/, then merge into a new directory:\n"
