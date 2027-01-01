@@ -4,6 +4,8 @@
 
 GUI 화면, 태스크, 정답을 Codex 또는 Claude의 구독 기반 CLI에 제공해 영어 텍스트 trajectory를 생성한다. 데이터 변환, 순차 생성과 재개, 검수, 팀별 분담과 결과 취합을 지원한다. 새 작업에서 모델을 생략하면 Codex는 `gpt-6.2-sol medium`을, Claude는 CLI 기본 모델을 사용한다.
 
+[다중 생성 및 팀 설정](docs/pipeline-usage.md#입력-하나당-n개-trajectory-생성)
+
 ## 이번 팀 생성
 
 이전 파일럿과 같은 ScreenSpot-v2의 전체 유효 입력 1,271건을 seed 42로 8묶음으로 나눈다. 팀원 약 4명이 하나씩 가져가고 끝나면 다음 묶음을 받는다. 같은 입력을 Codex와 Claude로 생성하므로 시트에는 교사별 8개, 총 16작업이 생긴다. ScreenSpot-v2는 `pilot_dev`로 유지한다.

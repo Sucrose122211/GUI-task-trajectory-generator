@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .bundles import bundle_data, bundle_run
-from .campaign import create_campaign
+from .campaign import campaign_variants, create_campaign
 from .data import prepare, relocate, select_pilot
 from .fetch import fetch_screenspot
 from .io import load_manifest, read_json, write_json, write_jsonl
@@ -14,6 +14,7 @@ from .operations import merge, shard
 from .providers import ProviderError, doctor
 from .review import export, report_summary, review
 from .runner import generate
+from .sampling import add_generation_arguments, generation_kwargs
 
 
 def parser():
@@ -46,10 +47,13 @@ def parser():
     gen.add_argument("--provider", choices=("codex", "claude"), required=True)
     gen.add_argument("--model", help="Optional model override; otherwise use CLI default")
     gen.add_argument("--output", type=Path, required=True)
-    gen.add_argument("--limit", type=int)
+    gen.add_argument(
+        "--limit", type=int, help="Maximum new trajectory slots attempted this invocation"
+    )
     gen.add_argument("--timeout", type=int, default=300)
     gen.add_argument("--retries", type=int, default=1)
     gen.add_argument("--dry-run", action="store_true")
+    add_generation_arguments(gen, temperature=True)
     rev = sub.add_parser("review", help="Create local HTML review and an editable scores CSV")
     rev.add_argument("--run", type=Path, required=True)
     rev.add_argument("--output", type=Path, required=True)
@@ -86,10 +90,23 @@ def parser():
         "--providers", nargs="+", choices=("codex", "claude"), default=["codex", "claude"]
     )
     campaign.add_argument("--output", type=Path, required=True)
+    add_generation_arguments(campaign)
+    variants = sub.add_parser(
+        "campaign-variants",
+        help="Create a new campaign with unchanged batches and new generation settings",
+    )
+    variants.add_argument("--source", type=Path, required=True)
+    variants.add_argument("--output", type=Path, required=True)
+    variants.add_argument("--name", required=True)
+    add_generation_arguments(variants)
     return root
 
 
 def dispatch(args):
+    if args.command == "campaign-variants":
+        return campaign_variants(
+            args.source, args.output, args.name, **generation_kwargs(vars(args))
+        )
     if args.command == "campaign":
         return create_campaign(
             args.manifest,
@@ -99,6 +116,7 @@ def dispatch(args):
             args.batch_size,
             args.providers,
             batch_count=args.batch_count,
+            **generation_kwargs(vars(args)),
         )
     if args.command == "fetch-screenspot":
         return fetch_screenspot(args.output, args.revision)
@@ -143,6 +161,8 @@ def dispatch(args):
             timeout=args.timeout,
             retries=args.retries,
             dry_run=args.dry_run,
+            temperature=args.temperature,
+            **generation_kwargs(vars(args)),
         )
     if args.command == "review":
         return review(args.run, args.output)

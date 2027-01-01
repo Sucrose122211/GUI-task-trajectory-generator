@@ -15,6 +15,13 @@ from . import __version__, coordination
 from .bundles import bundle_run, release
 from .campaign import load_campaign
 from .io import load_manifest, read_json, write_json
+from .sampling import (
+    add_generation_arguments,
+    count,
+    generation_kwargs,
+    generation_settings,
+    validate_generation,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -52,7 +59,16 @@ def inside(path, base=ROOT):
 def settings(path):
     config_path = inside(path)
     config = read_json(config_path)
-    allowed = {"schema_version", "provider", "manifest", "output", "model", "timeout", "retries"}
+    allowed = {
+        "schema_version",
+        "provider",
+        "manifest",
+        "output",
+        "model",
+        "timeout",
+        "retries",
+        "generation",
+    }
     if not isinstance(config, dict) or set(config) - allowed or config.get("schema_version") != 1:
         raise ValueError("지원하지 않는 job.json 형식입니다. ./team init으로 만드세요.")
     if config.get("provider") not in ("codex", "claude"):
@@ -70,6 +86,7 @@ def settings(path):
         if type(value) is not int or value < minimum or (maximum is not None and value > maximum):
             raise ValueError(f"잘못된 {name} 설정입니다.")
         config[name] = value
+    validate_generation(config.get("generation", {}))
     return config
 
 
@@ -159,10 +176,11 @@ def parser():
     init.add_argument("--provider", choices=("codex", "claude"), required=True)
     init.add_argument("--manifest", type=Path, required=True)
     init.add_argument("--output", type=Path, help="결과 폴더 (기본 runs/<provider>)")
+    add_generation_arguments(init)
     sub.add_parser("doctor", help="선택한 교사의 구독 로그인 확인, 생성 없음")
     sub.add_parser("plan", help="입력과 이미지 검증, 생성 없음")
     run = sub.add_parser("run", help="구독으로 생성, 같은 명령으로 재개")
-    run.add_argument("--limit", type=int, help="이번에 새로 처리할 최대 입력 수")
+    run.add_argument("--limit", type=int, help="이번에 새로 처리할 최대 trajectory 수")
     sub.add_parser("review", help="검수 HTML과 점수 CSV 만들기")
     sub.add_parser("status", help="생성 결과 집계")
     submit = sub.add_parser("submit", help="결과와 원본 이미지가 든 제출 ZIP 만들기")
@@ -208,7 +226,7 @@ def main():
                         {
                             "batch_id": b["batch_id"],
                             "provider": provider,
-                            "total": len(b["sample_ids"]),
+                            "total": len(b["sample_ids"]) * count(catalog.get("generation", {})),
                         }
                         for b in catalog["batches"]
                         for provider in catalog["providers"]
@@ -248,6 +266,7 @@ def main():
                 print(json.dumps(release(ROOT, inside(args.output)), ensure_ascii=False, indent=2))
                 code = 0
             elif args.command == "init":
+                generation = generation_settings(**generation_kwargs(vars(args)))
                 config_path = inside(args.config)
                 if config_path.exists():
                     raise ValueError(
@@ -270,6 +289,7 @@ def main():
                         "model": None,
                         "timeout": 300,
                         "retries": 1,
+                        **({"generation": generation} if generation else {}),
                     },
                 )
                 print(f"설정 저장: {config_path}\n다음: ./team --config {args.config} plan")
@@ -298,6 +318,8 @@ def main():
                     ]
                     if config.get("model"):
                         options.extend(["--model", config["model"]])
+                    for key, value in generation_kwargs(config.get("generation", {})).items():
+                        options.extend(["--" + key.replace("_", "-"), value])
                     if args.command == "plan":
                         options.append("--dry-run")
                     elif args.limit is not None:

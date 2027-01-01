@@ -17,6 +17,11 @@
 - Never print, copy, package, or commit CLI credentials. Authentication checks must
   return only a provider, method and readiness boolean. Do not use API fallback.
 - Live generation uses the CLI default model unless the user specifies one, and stays sequential.
+  Multi-trajectory runs use explicit trajectories-per-sample and none/nonce/prompted diversity.
+  For repeated prompts, reject only identical validated visual_steps within a sample.
+  Preserve legacy N=1 identities; record variant indices and recipe hashes. Do not treat
+  prompt diversity as temperature or forward unsupported sampling flags. Existing campaigns
+  stay immutable; create a new campaign for generation changes.
   Do not run live inference merely to run tests; use fake CLI integration fixtures.
 - Update `docs/pipeline-usage.md` and `.agent/CONTINUITY.md` for behavior changes.
 - Team entrypoint: `./team`; read `QUICKSTART.md`, `docs/agent-manual.md`, and

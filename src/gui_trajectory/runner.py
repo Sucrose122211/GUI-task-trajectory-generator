@@ -12,6 +12,13 @@ from . import __version__
 from .data import relocate
 from .io import digest, file_digest, image_path, load_manifest, read_json, write_json, write_jsonl
 from .providers import RESOURCE, SCHEMA, ProviderError, doctor, invoke
+from .sampling import (
+    count,
+    explanation_key,
+    generation_settings,
+    trajectory_statistics,
+    variant_prompt,
+)
 from .validation import validate_output
 
 CODEX_DEFAULT_MODEL = "gpt-6.2-sol"
@@ -29,6 +36,11 @@ def generate(
     retries=1,
     dry_run=False,
     binary=None,
+    trajectories_per_sample=1,
+    diversity="none",
+    diversity_strength="medium",
+    generation_seed=42,
+    temperature=None,
 ):
     if model and model.startswith("-"):
         raise ValueError("Invalid model name")
@@ -44,6 +56,9 @@ def generate(
         if not config_path.exists() or read_json(config_path)["config"]["model"] != "cli_default":
             model = CODEX_DEFAULT_MODEL
             reasoning_effort = CODEX_DEFAULT_REASONING_EFFORT
+    generation = generation_settings(
+        trajectories_per_sample, diversity, diversity_strength, generation_seed, temperature
+    )
     rows = load_manifest(manifest)
     template = (RESOURCE / "teacher-v1.txt").read_text(encoding="utf-8")
     config = {
@@ -56,6 +71,8 @@ def generate(
     }
     if reasoning_effort is not None:
         config["reasoning_effort"] = reasoning_effort
+    if generation:
+        config["generation"] = generation
     for row in rows:
         if file_digest(image_path(manifest, row)) != row["image"]["sha256"]:
             raise ValueError(f"Image hash mismatch: {row['sample_id']}")
@@ -68,6 +85,13 @@ def generate(
             "provider": provider,
             "model": model,
             "samples": min(len(rows), limit or len(rows)),
+            "input_samples": len(rows),
+            "trajectories_per_sample": count(generation),
+            "total_trajectories": len(rows) * count(generation),
+            "planned_calls": min(
+                len(rows) * count(generation), limit or len(rows) * count(generation)
+            ),
+            "temperature_applied": False,
             "config": config,
             "manifest_identity": manifest_identity,
         }
@@ -90,8 +114,16 @@ def generate(
             )
             write_json(config_path, cohort)
         summary = {"generated": 0, "skipped": 0, "failed": 0, "halted": None}
-        for row in rows:
-            job_id = digest([row["sample_id"], config, 0])[:32]
+        duplicate_budget = generation.get("exact_duplicate_retries", 0)
+        seen = set()
+        if duplicate_budget:
+            # A failed earlier slot can resume after a later one completed.
+            for path in output.glob("jobs/*/result.json"):
+                if key := explanation_key(read_json(path)):
+                    seen.add(key)
+            summary["duplicates_rejected"] = 0
+        for row, generation_index in ((row, i) for row in rows for i in range(count(generation))):
+            job_id = digest([row["sample_id"], config, generation_index])[:32]
             job_dir = output / "jobs" / job_id
             result_path = job_dir / "result.json"
             if result_path.exists() and read_json(result_path)["state"] == "completed":
@@ -102,7 +134,9 @@ def generate(
             job_dir.mkdir(parents=True, exist_ok=True)
             existing = list(job_dir.glob("attempt-*.json"))
             start_attempt = max((int(p.stem.split("-")[1]) for p in existing), default=0)
-            for retry in range(retries + 1):
+            duplicates = 0
+            transient = 0
+            for retry in range(retries + duplicate_budget + 1):
                 started = time.monotonic()
                 result = {
                     "schema_version": 1,
@@ -114,6 +148,8 @@ def generate(
                     "created_at": datetime.now(timezone.utc).isoformat(),
                     "state": "failed",
                 }
+                if generation:
+                    result["generation_index"] = generation_index
                 try:
                     with tempfile.TemporaryDirectory(prefix="gui-teacher-") as directory:
                         work = Path(directory)
@@ -129,6 +165,12 @@ def generate(
                                 {"point": row["answer"]["point"], "bbox": row["answer"]["bbox"]}
                             ),
                         )
+                        prompt, focus = variant_prompt(
+                            prompt, row["sample_id"], generation_index, generation
+                        )
+                        if generation:
+                            result["generation_prompt_sha256"] = digest(prompt)
+                            result["diversity_focus"] = focus
                         payload, usage, audit = invoke(
                             provider,
                             model,
@@ -147,6 +189,17 @@ def generate(
                             "input_audit": audit,
                         }
                     )
+                    if duplicate_budget and (key := explanation_key(result)):
+                        if key in seen:
+                            duplicates += 1
+                            summary["duplicates_rejected"] += 1
+                            result["state"] = "failed"
+                            result["error"] = {
+                                "kind": "duplicate",
+                                "message": "Identical visual_steps",
+                            }
+                        else:
+                            seen.add(key)
                 except ProviderError as exc:
                     result["error"] = {"kind": exc.kind, "message": str(exc)}
                 result["duration_seconds"] = round(time.monotonic() - started, 3)
@@ -161,9 +214,16 @@ def generate(
                     summary["halted"] = kind
                     write_json(output / "summary.json", summary)
                     return summary
-                if kind not in ("execution", "timeout") or retry == retries:
+                if kind == "duplicate" and duplicates <= duplicate_budget:
+                    continue
+                if kind not in ("execution", "timeout") or transient == retries:
                     summary["failed"] += 1
                     break
-                time.sleep(min(2**retry, 5))
+                time.sleep(min(2**transient, 5))
+                transient += 1
+        if generation:
+            saved = [read_json(p) for p in output.glob("jobs/*/result.json")]
+            summary.update(trajectory_statistics(saved))
+            summary["expected_trajectories"] = len(rows) * count(generation)
         write_json(output / "summary.json", summary)
         return summary

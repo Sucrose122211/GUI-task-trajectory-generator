@@ -272,6 +272,8 @@ class DistributionTest(unittest.TestCase):
                 provider,
                 "--manifest",
                 "data/assignment/manifest.jsonl",
+                "--trajectories-per-sample",
+                "2",
             )
             invoke(
                 *options,
@@ -292,7 +294,7 @@ class DistributionTest(unittest.TestCase):
             invoke(*options, "run", "--limit", "1")
             invoke(*options, "run")
             output = invoke(*options, "run")
-            self.assertEqual(json.loads(output)["skipped"], 3)
+            self.assertEqual(json.loads(output)["skipped"], 6)
             invoke(*options, "status")
             invoke(*options, "review")
             self.assertTrue((project / f"runs/{provider}/review/review.html").is_file())
@@ -300,10 +302,11 @@ class DistributionTest(unittest.TestCase):
             invoke(*options, "submit", expected=2)
             saved = project / f"dist/{provider}-results.zip"
             self.assertEqual(
-                read_json(project / f"runs/{provider}/run.json")["config"]["model"], "cli_default"
+                read_json(project / f"runs/{provider}/run.json")["config"]["model"],
+                "gpt-6.2-sol" if provider == "codex" else "cli_default",
             )
             self.assertTrue(saved.is_file())
-        self.assertEqual(self.counter.read_text(), "6")
+        self.assertEqual(self.counter.read_text(), "12")
         if backend == "local":
             selection.write_text("invalid\n")
             self.assertIn(

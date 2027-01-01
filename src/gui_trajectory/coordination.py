@@ -15,6 +15,7 @@ from .campaign import load_campaign, manifest_identity
 from .data import relocate
 from .io import digest, load_manifest, read_json, write_json, write_jsonl
 from .review import results
+from .sampling import count, validate_generation
 
 
 class OfflineError(ValueError):
@@ -158,6 +159,7 @@ def acquire(root, config):
             "model": None,
             "timeout": 300,
             "retries": 1,
+            **({"generation": catalog["generation"]} if catalog.get("generation") else {}),
         },
     )
     state["assignment"]["ready"] = True
@@ -192,7 +194,8 @@ def validate_assignment(root, config, state=None, catalog=None):
         / f"{assignment['batch_id']}-{assignment['claim']}"
     )
     if (
-        manifest_identity(rows) != manifest_identity(expected)
+        validate_generation(job.get("generation", {})) != catalog.get("generation", {})
+        or manifest_identity(rows) != manifest_identity(expected)
         or job["provider"] != state["provider"]
         or job.get("model") is not None
         or (config.parent / job["output"]).resolve() != output
@@ -205,17 +208,27 @@ def progress(root, config, state):
     job, batch = validate_assignment(root, config, state)
     expected = set(batch["sample_ids"])
     saved = results(config.parent / job["output"])
+    generation = validate_generation(job.get("generation", {}))
+    slots = count(generation)
     by_sample = {}
     for result in saved:
-        if result["sample_id"] not in expected or result["sample_id"] in by_sample:
+        index = result.get("generation_index", 0)
+        key = (result["sample_id"], index)
+        if (
+            result["sample_id"] not in expected
+            or key in by_sample
+            or type(index) is not int
+            or not 0 <= index < slots
+            or result.get("config", {}).get("generation", {}) != generation
+        ):
             raise ValueError("배정과 일치하지 않거나 중복된 생성 결과입니다.")
-        by_sample[result["sample_id"]] = result
+        by_sample[key] = result
     completed = sum(r["state"] == "completed" for r in saved)
     failed = len(saved) - completed
     valid = sum(
         r["state"] == "completed" and r.get("validation", {}).get("valid", False) for r in saved
     )
-    total = len(expected)
+    total = len(expected) * slots
     phase = state["assignment"]["phase"]
     if phase == "submitted" and completed == total:
         status = "submitted"
@@ -225,7 +238,14 @@ def progress(root, config, state):
         status = "running"
     else:
         status = "paused" if saved else "reserved"
-    return {"completed": completed, "failed": failed, "valid": valid, "status": status}
+    result = {"completed": completed, "failed": failed, "valid": valid, "status": status}
+    if generation:
+        result.update(
+            trajectories_per_sample=slots,
+            total_trajectories=total,
+            input_samples=len(expected),
+        )
+    return result
 
 
 def synchronize(root, config, *, phase=None, archive=None, result_url=None, strict=False):

@@ -231,7 +231,12 @@ class PipelineTest(unittest.TestCase):
         self.prepare_samples(1)
         with patch.dict(os.environ, {"GUI_TEST_CODEX_SETTINGS": "sol-medium"}):
             result = generate(
-                self.manifest, "codex", None, self.root / "default", binary=str(self.fake), retries=0
+                self.manifest,
+                "codex",
+                None,
+                self.root / "default",
+                binary=str(self.fake),
+                retries=0,
             )
         self.assertEqual(result["generated"], 1)
         config = read_json(self.root / "default/run.json")["config"]

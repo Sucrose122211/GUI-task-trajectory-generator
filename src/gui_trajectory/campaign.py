@@ -6,6 +6,7 @@ from pathlib import Path
 from .data import screen_groups
 from .io import digest, file_digest, image_path, load_manifest, read_json, write_json
 from .providers import RESOURCE, SCHEMA
+from .sampling import generation_kwargs, generation_settings, validate_generation
 
 
 def manifest_identity(rows):
@@ -18,7 +19,17 @@ def manifest_identity(rows):
 
 
 def build_campaign(
-    manifest, name, seed=42, batch_size=30, providers=("codex", "claude"), *, batch_count=None
+    manifest,
+    name,
+    seed=42,
+    batch_size=30,
+    providers=("codex", "claude"),
+    *,
+    batch_count=None,
+    trajectories_per_sample=1,
+    diversity="none",
+    diversity_strength="medium",
+    generation_seed=42,
 ):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name):
         raise ValueError("Campaign name must use 1-64 letters, digits, underscores or hyphens")
@@ -34,6 +45,9 @@ def build_campaign(
         or set(providers) - {"codex", "claude"}
     ):
         raise ValueError("Select unique codex/claude providers")
+    generation = generation_settings(
+        trajectories_per_sample, diversity, diversity_strength, generation_seed
+    )
     rows = load_manifest(manifest)
     if not rows:
         raise ValueError("Cannot distribute an empty manifest")
@@ -78,6 +92,8 @@ def build_campaign(
     }
     if batch_count is not None:
         result["batch_count"] = batch_count
+    if generation:
+        result["generation"] = generation
     result["fingerprint"] = digest(result)
     return result
 
@@ -90,6 +106,7 @@ def load_campaign(path, manifest=None):
         raise ValueError("Campaign catalog fingerprint mismatch")
     if catalog.get("schema_version") != 1 or catalog.get("partition_version") not in (1, 2):
         raise ValueError("Unsupported campaign format")
+    generation = validate_generation(catalog.get("generation", {}))
     if catalog["prompt_sha256"] != digest(
         (RESOURCE / "teacher-v1.txt").read_text(encoding="utf-8")
     ) or catalog["schema_sha256"] != digest(SCHEMA):
@@ -102,6 +119,7 @@ def load_campaign(path, manifest=None):
             catalog["batch_size"],
             catalog["providers"],
             batch_count=catalog.get("batch_count"),
+            **generation_kwargs(generation),
         )
         if rebuilt != catalog:
             raise ValueError("Dataset, partition or prompt differs from this campaign")
@@ -117,15 +135,52 @@ def create_campaign(
     providers=("codex", "claude"),
     *,
     batch_count=None,
+    trajectories_per_sample=1,
+    diversity="none",
+    diversity_strength="medium",
+    generation_seed=42,
 ):
     if Path(output).exists():
         raise ValueError("Campaign already exists; use a new filename")
-    catalog = build_campaign(manifest, name, seed, batch_size, providers, batch_count=batch_count)
+    catalog = build_campaign(
+        manifest,
+        name,
+        seed,
+        batch_size,
+        providers,
+        batch_count=batch_count,
+        trajectories_per_sample=trajectories_per_sample,
+        diversity=diversity,
+        diversity_strength=diversity_strength,
+        generation_seed=generation_seed,
+    )
     write_json(output, catalog)
     return {
         "campaign": str(output),
         "batches": len(catalog["batches"]),
         "sizes": [len(batch["sample_ids"]) for batch in catalog["batches"]],
         "tasks": len(catalog["batches"]) * len(catalog["providers"]),
+        "fingerprint": catalog["fingerprint"],
+    }
+
+
+def campaign_variants(source, output, name, **options):
+    """Reuse frozen partitions, changing only campaign identity and generation recipe."""
+    original = load_campaign(source)
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name) or name == original["campaign_id"]:
+        raise ValueError("Choose a new campaign name using 1-64 letters, digits, _ or -")
+    if Path(output).exists():
+        raise ValueError("Campaign already exists; use a new filename")
+    catalog = {k: v for k, v in original.items() if k not in ("fingerprint", "generation")}
+    catalog["campaign_id"] = name
+    generation = generation_settings(**options)
+    if generation:
+        catalog["generation"] = generation
+    catalog["fingerprint"] = digest(catalog)
+    write_json(output, catalog)
+    return {
+        "campaign": str(output),
+        "batches": len(catalog["batches"]),
+        "trajectories_per_sample": generation.get("trajectories_per_sample", 1),
         "fingerprint": catalog["fingerprint"],
     }

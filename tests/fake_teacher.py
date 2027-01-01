@@ -24,6 +24,13 @@ else:
     counter = Path(os.environ["GUI_TEST_COUNTER"])
     counter.write_text(str(int(counter.read_text() if counter.exists() else "0") + 1))
     scenario = os.environ.get("GUI_TEST_SCENARIO", "success")
+    if os.environ.get("GUI_TEST_PROMPTS"):
+        folder = Path(os.environ["GUI_TEST_PROMPTS"])
+        folder.mkdir(exist_ok=True)
+        (folder / (counter.read_text() + ".txt")).write_text(prompt)
+    if scenario == "first_failure" and counter.read_text() == "1":
+        print("temporary execution failure")
+        sys.exit(1)
     if scenario == "limit":
         print(json.dumps({"type": "error", "message": "Usage limit reached"}))
         sys.exit(1)
@@ -38,6 +45,11 @@ else:
         "final_click": {"x": 0.5, "y": 0.5},
         "review_reason": "",
     }
+    if scenario in ("success", "first_failure", "duplicate_once"):
+        n = counter.read_text()
+        if scenario == "duplicate_once" and n == "2":
+            n = "1"
+        payload["visual_steps"][0] += f" Variant {n}."
     if scenario == "invalid":
         payload["final_click"] = {"x": 0.95, "y": 0.95}
     if "exec" in args:
