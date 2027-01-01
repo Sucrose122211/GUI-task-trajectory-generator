@@ -30,6 +30,7 @@ from gui_trajectory.groundcua_distribution import (
 from gui_trajectory.io import file_digest, read_json, read_jsonl, write_json, write_jsonl
 from gui_trajectory.review import results, review
 from gui_trajectory.runner import generate
+from gui_trajectory.sampling import generation_settings
 from gui_trajectory.validation import validate_output
 
 
@@ -188,6 +189,12 @@ class GroundCUADistributionTest(unittest.TestCase):
             setup_groundcua(output, cache, "wrong-plan")
 
     def test_github_checkout_defaults_join_acquire_run_submit_and_next_batch(self):
+        self.exercise_github_checkout(1)
+
+    def test_lazy_multitrajectory_assignment_scales_excluded_source_slots(self):
+        self.exercise_github_checkout(3)
+
+    def exercise_github_checkout(self, trajectories):
         root = self.root
         project = Path(__file__).resolve().parents[1]
         shutil.copytree(project / "src", root / "src")
@@ -195,7 +202,10 @@ class GroundCUADistributionTest(unittest.TestCase):
             shutil.copy2(project / name, root / name)
         plan_root = root / "data/groundcua-team20-v1"
         partition_groundcua(self.archive, self.index, plan_root)
-        catalog = groundcua_campaign(plan_root / "plan.json")
+        catalog = groundcua_campaign(
+            plan_root / "plan.json",
+            generation=generation_settings(trajectories_per_sample=trajectories),
+        )
         write_json(root / "configs/groundcua-team20-campaign.json", catalog)
         # Seed verified image bytes only. acquire must prepare just the claimed batch.
         plan = load_plan(plan_root / "plan.json")
@@ -281,7 +291,7 @@ class GroundCUADistributionTest(unittest.TestCase):
 
         command("register", "--campaign", "configs/groundcua-team20-campaign.json")
         self.assertEqual(len(tasks), 20)
-        self.assertEqual(sum(t["total"] for t in tasks.values()), 200)
+        self.assertEqual(sum(t["total"] for t in tasks.values()), 200 * trajectories)
         command("join", "--worker", "member-a", "--provider", "codex")
         with patch(
             "gui_trajectory.coordination.prepare_groundcua_assignment",
@@ -308,7 +318,7 @@ class GroundCUADistributionTest(unittest.TestCase):
         command("submit", "--output", "dist/complete.zip")
         self.assertEqual(tasks["0000"]["phase"], "submitted")
         final = next(p for p in reversed(updates) if p["status"] == "submitted")
-        self.assertEqual(final["source_excluded"], 1)
+        self.assertEqual(final["source_excluded"], trajectories)
         self.assertEqual(final["generated"] + final["source_excluded"], tasks["0000"]["total"])
         command("acquire")
         next_job = read_json(root / "jobs/groundcua.json")

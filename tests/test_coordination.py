@@ -287,6 +287,12 @@ class CoordinationTest(unittest.TestCase):
             self.assertEqual(shared_connection()["GUI_TEAM_KEY"], "override")
 
     def test_worker_commands_update_sheet_without_manual_editing(self):
+        self.exercise_worker_commands()
+
+    def test_multitrajectory_worker_counts_slots_and_preserves_fixed_settings(self):
+        self.exercise_worker_commands(trajectories=3)
+
+    def exercise_worker_commands(self, trajectories=1):
         write_json(
             self.campaign,
             build_campaign(
@@ -296,6 +302,8 @@ class CoordinationTest(unittest.TestCase):
                 batch_size=1,
                 model="gpt-6.1-sol",
                 reasoning_effort="medium",
+                trajectories_per_sample=trajectories,
+                diversity="prompted" if trajectories > 1 else "none",
             ),
         )
         environment = {
@@ -342,6 +350,8 @@ class CoordinationTest(unittest.TestCase):
             return result.stdout
 
         run("register", "--campaign", "data/campaign.json")
+        registration = next(e for e in self.events if e["action"] == "register")
+        self.assertTrue(all(t["total"] == 2 * trajectories for t in registration["tasks"]))
         run(
             "join",
             "--worker",
@@ -366,18 +376,18 @@ class CoordinationTest(unittest.TestCase):
         run("submit", "--result-url", "https://drive.google.com/example")
         self.assertEqual(self.status, "submitted")
         last = self.events[-1]
-        self.assertEqual(last["completed"], 2)
+        self.assertEqual(last["completed"], 2 * trajectories)
         self.assertEqual(last["result_url"], "https://drive.google.com/example")
         self.assertTrue(last["archive"]["name"].endswith(".zip"))
         self.assertEqual(len(last["archive"]["sha256"]), 64)
-        self.assertEqual((self.root / "calls").read_text(), "2")
+        self.assertEqual((self.root / "calls").read_text(), str(2 * trajectories))
         self.assertTrue(
             any(e["action"] == "update" and e["status"] == "running" for e in self.events)
         )
         run("run")  # A repeated command must not downgrade a submitted task.
         run("sync")
         self.assertEqual(self.status, "submitted")
-        self.assertEqual((self.root / "calls").read_text(), "2")
+        self.assertEqual((self.root / "calls").read_text(), str(2 * trajectories))
         # Submission archives cannot contain participation credentials or coordination state.
         import zipfile
 

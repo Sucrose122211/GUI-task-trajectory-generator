@@ -6,6 +6,7 @@ from pathlib import Path
 from .data import screen_groups
 from .io import digest, file_digest, image_path, load_manifest, read_json, write_json
 from .providers import REASONING_EFFORTS, RESOURCE, SCHEMA
+from .sampling import generation_kwargs, generation_settings, validate_generation
 
 
 def manifest_identity(rows):
@@ -27,6 +28,10 @@ def build_campaign(
     batch_count=None,
     model=None,
     reasoning_effort=None,
+    trajectories_per_sample=1,
+    diversity="none",
+    diversity_strength="medium",
+    generation_seed=42,
 ):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name):
         raise ValueError("Campaign name must use 1-64 letters, digits, underscores or hyphens")
@@ -42,6 +47,9 @@ def build_campaign(
         or set(providers) - {"codex", "claude"}
     ):
         raise ValueError("Select unique codex/claude providers")
+    generation = generation_settings(
+        trajectories_per_sample, diversity, diversity_strength, generation_seed
+    )
     teacher = teacher_settings(providers, model, reasoning_effort)
     rows = load_manifest(manifest)
     if not rows:
@@ -89,6 +97,8 @@ def build_campaign(
         result["batch_count"] = batch_count
     if teacher:
         result["teacher_config"] = teacher
+    if generation:
+        result["generation"] = generation
     result["fingerprint"] = digest(result)
     return result
 
@@ -101,6 +111,7 @@ def load_campaign(path, manifest=None):
         raise ValueError("Campaign catalog fingerprint mismatch")
     if catalog.get("schema_version") != 1 or catalog.get("partition_version") not in (1, 2, 3):
         raise ValueError("Unsupported campaign format")
+    generation = validate_generation(catalog.get("generation", {}))
     specified = catalog.get("teacher_config", {}).get("codex", {})
     expected_teacher = teacher_settings(
         catalog["providers"], specified.get("model"), specified.get("reasoning_effort")
@@ -114,7 +125,11 @@ def load_campaign(path, manifest=None):
     if catalog["partition_version"] == 3:
         if catalog.get("kind") != "groundcua-lazy" or catalog["providers"] != ["codex"]:
             raise ValueError("Unsupported lazy campaign")
-        if manifest is not None and groundcua_campaign(manifest, catalog["campaign_id"]) != catalog:
+        if (
+            manifest is not None
+            and groundcua_campaign(manifest, catalog["campaign_id"], generation=generation)
+            != catalog
+        ):
             raise ValueError("GroundCUA plan differs from this campaign")
         return catalog
     if manifest is not None:
@@ -127,13 +142,14 @@ def load_campaign(path, manifest=None):
             batch_count=catalog.get("batch_count"),
             model=specified.get("model"),
             reasoning_effort=specified.get("reasoning_effort"),
+            **generation_kwargs(generation),
         )
         if rebuilt != catalog:
             raise ValueError("Dataset, partition or prompt differs from this campaign")
     return catalog
 
 
-def groundcua_campaign(plan_path, name="groundcua-team20-v1"):
+def groundcua_campaign(plan_path, name="groundcua-team20-v1", *, generation=None):
     from .groundcua_distribution import load_plan
 
     plan = load_plan(plan_path)
@@ -150,6 +166,8 @@ def groundcua_campaign(plan_path, name="groundcua-team20-v1"):
         "schema_sha256": digest(SCHEMA),
         "batches": [{"batch_id": b["batch_id"], "total": b["records"]} for b in plan["batches"]],
     }
+    if generation:
+        catalog["generation"] = validate_generation(generation)
     catalog["fingerprint"] = digest(catalog)
     return catalog
 
@@ -169,6 +187,10 @@ def create_campaign(
     batch_count=None,
     model=None,
     reasoning_effort=None,
+    trajectories_per_sample=1,
+    diversity="none",
+    diversity_strength="medium",
+    generation_seed=42,
 ):
     if Path(output).exists():
         raise ValueError("Campaign already exists; use a new filename")
@@ -181,6 +203,10 @@ def create_campaign(
         batch_count=batch_count,
         model=model,
         reasoning_effort=reasoning_effort,
+        trajectories_per_sample=trajectories_per_sample,
+        diversity=diversity,
+        diversity_strength=diversity_strength,
+        generation_seed=generation_seed,
     )
     write_json(output, catalog)
     return {
@@ -207,3 +233,25 @@ def teacher_settings(providers, model=None, reasoning_effort=None):
     if reasoning_effort is not None:
         values["reasoning_effort"] = reasoning_effort
     return {"codex": values}
+
+
+def campaign_variants(source, output, name, **options):
+    """Reuse frozen partitions, changing only campaign identity and generation recipe."""
+    original = load_campaign(source)
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name) or name == original["campaign_id"]:
+        raise ValueError("Choose a new campaign name using 1-64 letters, digits, _ or -")
+    if Path(output).exists():
+        raise ValueError("Campaign already exists; use a new filename")
+    catalog = {k: v for k, v in original.items() if k not in ("fingerprint", "generation")}
+    catalog["campaign_id"] = name
+    generation = generation_settings(**options)
+    if generation:
+        catalog["generation"] = generation
+    catalog["fingerprint"] = digest(catalog)
+    write_json(output, catalog)
+    return {
+        "campaign": str(output),
+        "batches": len(catalog["batches"]),
+        "trajectories_per_sample": generation.get("trajectories_per_sample", 1),
+        "fingerprint": catalog["fingerprint"],
+    }

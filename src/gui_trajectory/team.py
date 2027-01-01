@@ -16,6 +16,13 @@ from .bundles import bundle_run, release
 from .campaign import batch_total, load_campaign, teacher_settings
 from .io import load_manifest, read_json, write_json
 from .providers import REASONING_EFFORTS
+from .sampling import (
+    add_generation_arguments,
+    count,
+    generation_kwargs,
+    generation_settings,
+    validate_generation,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -62,6 +69,7 @@ def settings(path):
         "timeout",
         "retries",
         "reasoning_effort",
+        "generation",
     }
     if not isinstance(config, dict) or set(config) - allowed or config.get("schema_version") != 1:
         raise ValueError("지원하지 않는 job.json 형식입니다. ./team init으로 만드세요.")
@@ -82,6 +90,7 @@ def settings(path):
         config[name] = value
     if config.get("reasoning_effort") is not None:
         teacher_settings([config["provider"]], config.get("model"), config["reasoning_effort"])
+    validate_generation(config.get("generation", {}))
     return config
 
 
@@ -184,10 +193,11 @@ def parser():
     init.add_argument("--output", type=Path, help="결과 폴더 (기본 runs/<provider>)")
     init.add_argument("--model", help="명시적인 교사 모델")
     init.add_argument("--reasoning-effort", choices=REASONING_EFFORTS)
+    add_generation_arguments(init)
     sub.add_parser("doctor", help="선택한 교사의 구독 로그인 확인, 생성 없음")
     sub.add_parser("plan", help="입력과 이미지 검증, 생성 없음")
     run = sub.add_parser("run", help="구독으로 생성, 같은 명령으로 재개")
-    run.add_argument("--limit", type=int, help="이번에 새로 처리할 최대 입력 수")
+    run.add_argument("--limit", type=int, help="이번에 새로 처리할 최대 trajectory 수")
     sub.add_parser("review", help="검수 HTML과 점수 CSV 만들기")
     sub.add_parser("status", help="생성 결과 집계")
     submit = sub.add_parser("submit", help="결과와 원본 이미지가 든 제출 ZIP 만들기")
@@ -233,7 +243,7 @@ def main():
                         {
                             "batch_id": b["batch_id"],
                             "provider": provider,
-                            "total": batch_total(b),
+                            "total": batch_total(b) * count(catalog.get("generation", {})),
                         }
                         for b in catalog["batches"]
                         for provider in catalog["providers"]
@@ -274,6 +284,7 @@ def main():
                 code = 0
             elif args.command == "init":
                 fixed = teacher_settings([args.provider], args.model, args.reasoning_effort)
+                generation = generation_settings(**generation_kwargs(vars(args)))
                 config_path = inside(args.config)
                 if config_path.exists():
                     raise ValueError(
@@ -297,6 +308,7 @@ def main():
                         "timeout": 300,
                         "retries": 1,
                         **fixed.get(args.provider, {}),
+                        **({"generation": generation} if generation else {}),
                     },
                 )
                 print(f"설정 저장: {config_path}\n다음: ./team --config {args.config} plan")
@@ -327,6 +339,8 @@ def main():
                         options.extend(["--model", config["model"]])
                     if config.get("reasoning_effort"):
                         options.extend(["--reasoning-effort", config["reasoning_effort"]])
+                    for key, value in generation_kwargs(config.get("generation", {})).items():
+                        options.extend(["--" + key.replace("_", "-"), value])
                     if args.command == "plan":
                         options.append("--dry-run")
                     elif args.limit is not None:

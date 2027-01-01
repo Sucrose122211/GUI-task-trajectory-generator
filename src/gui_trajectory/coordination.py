@@ -16,6 +16,7 @@ from .campaign import batch_total, load_campaign, manifest_identity
 from .data import relocate
 from .io import digest, file_digest, load_manifest, read_json, write_json, write_jsonl
 from .review import results
+from .sampling import count, validate_generation
 
 
 class OfflineError(ValueError):
@@ -146,6 +147,7 @@ def acquire_groundcua(root, config, path, state, catalog, batch, claim):
             "timeout": 300,
             "retries": 1,
             **catalog["teacher_config"][state["provider"]],
+            **({"generation": catalog["generation"]} if catalog.get("generation") else {}),
         },
     )
     state["assignment"]["ready"] = True
@@ -191,6 +193,7 @@ def validate_groundcua_assignment(root, config, state, catalog):
         or report["valid"] != len(rows)
         or report["valid"] + report["invalid"] != batch_total(batch)
         or report["invalid"] != assignment["source_excluded"]
+        or validate_generation(job.get("generation", {})) != catalog.get("generation", {})
         or any(job.get(k) != v for k, v in settings.items())
         or job["provider"] != state["provider"]
         or (config.parent / job["output"]).resolve() != output
@@ -259,6 +262,7 @@ def acquire(root, config):
             "timeout": 300,
             "retries": 1,
             **catalog.get("teacher_config", {}).get(state["provider"], {}),
+            **({"generation": catalog["generation"]} if catalog.get("generation") else {}),
         },
     )
     state["assignment"]["ready"] = True
@@ -295,7 +299,8 @@ def validate_assignment(root, config, state=None, catalog=None):
         / f"{assignment['batch_id']}-{assignment['claim']}"
     )
     if (
-        manifest_identity(rows) != manifest_identity(expected)
+        validate_generation(job.get("generation", {})) != catalog.get("generation", {})
+        or manifest_identity(rows) != manifest_identity(expected)
         or job["provider"] != state["provider"]
         or job.get("model")
         != catalog.get("teacher_config", {}).get(state["provider"], {}).get("model")
@@ -316,24 +321,34 @@ def progress(root, config, state):
         else set(batch["sample_ids"])
     )
     saved = results(config.parent / job["output"])
+    generation = validate_generation(job.get("generation", {}))
+    slots = count(generation)
     by_sample = {}
     for result in saved:
-        if result["sample_id"] not in expected or result["sample_id"] in by_sample:
+        index = result.get("generation_index", 0)
+        key = (result["sample_id"], index)
+        if (
+            result["sample_id"] not in expected
+            or key in by_sample
+            or type(index) is not int
+            or not 0 <= index < slots
+            or result.get("config", {}).get("generation", {}) != generation
+        ):
             raise ValueError("배정과 일치하지 않거나 중복된 생성 결과입니다.")
-        by_sample[result["sample_id"]] = result
+        by_sample[key] = result
         if lazy and any(
             result.get("config", {}).get(key) != job.get(key)
             for key in ("model", "reasoning_effort")
         ):
             raise ValueError("생성 결과의 모델 또는 추론 설정이 배정과 다릅니다.")
     generated = sum(r["state"] == "completed" for r in saved)
-    excluded = state["assignment"].get("source_excluded", 0)
+    excluded = state["assignment"].get("source_excluded", 0) * slots
     completed = generated + excluded
     failed = len(saved) - generated
     valid = sum(
         r["state"] == "completed" and r.get("validation", {}).get("valid", False) for r in saved
     )
-    total = batch_total(batch)
+    total = batch_total(batch) * slots
     phase = state["assignment"]["phase"]
     if phase == "submitted" and completed == total:
         status = "submitted"
@@ -346,6 +361,12 @@ def progress(root, config, state):
     result = {"completed": completed, "failed": failed, "valid": valid, "status": status}
     if lazy:
         result.update(generated=generated, source_excluded=excluded)
+    if generation:
+        result.update(
+            trajectories_per_sample=slots,
+            total_trajectories=total,
+            input_samples=batch_total(batch),
+        )
     return result
 
 

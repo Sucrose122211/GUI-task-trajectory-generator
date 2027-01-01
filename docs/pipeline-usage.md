@@ -132,6 +132,76 @@ CLI 실행 실패나 시간 초과 시 `result.json`의 `error.diagnostics`에 �
 
 `--timeout`은 입력당 초 단위 제한으로 기본 300, `--retries`는 일시적인 오류의 추가 재시도 횟수로 기본 1이다. 인증 실패, 구독 한도, 모델 설정 오류에서는 중단하고 상태를 남긴다. 출력 내용이 잘못된 경우 자동으로 좋은 결과가 나올 때까지 재생성하지 않는다. 완성됐으나 검증에 실패한 출력도 검수 대상으로 보존한다.
 
+### 입력 하나당 N개 trajectory 생성
+
+기본은 기존과 같은 1개이며, `--trajectories-per-sample N`(1-1000)으로 독립 생성 수를 지정한다. 입력 30개에 N=3이면 총 90개 작업이다. 각 작업은 새 구독 CLI 세션에서 하나의 JSON 응답을 생성하며 이전 응답은 입력에 넣지 않는다. 모델 호출은 순차 실행한다. 구독 소비량과 시간은 대략 N배이며 실패 재시도는 추가 호출을 사용한다.
+
+```bash
+./pipeline generate --manifest data/pilot30.jsonl --provider codex \
+  --trajectories-per-sample 3 \
+  --output runs/pilot30-codex-n3 --dry-run
+```
+
+계획을 확인한 뒤 같은 명령에서 `--dry-run`을 빼면 생성한다. Claude에도 같은 옵션을 사용할 수 있으며 `--reasoning-effort`는 기존처럼 Codex만 지원한다. `--limit 1`은 입력 1개의 모든 N개가 아닌 **trajectory 슬롯 1개**를 처리한다. 계획의 `input_samples`, `total_trajectories`, `planned_calls`로 입력 수와 명목상 호출 수를 구분한다. `planned_calls`는 재시도와 기존 완료 작업을 반영하지 않은 명목 호출 수다.
+
+| 옵션 | 동작 |
+| --- | --- |
+| `--diversity none` | 같은 프롬프트로 N회 독립 호출. 기본값 |
+| `--diversity nonce` | 관점/표현 변경 지시 없이, 프롬프트 앞에 고정 길이 식별자와 식별자 비출력 안내만 추가 |
+| `--diversity prompted --diversity-strength low` | 표현을 소폭 바꾸도록 요청 |
+| `--diversity prompted --diversity-strength medium` | 화면 영역, 외형, 주변 관계 등 6개 관점을 순환하며 설명 순서와 표현 변경 요청 |
+| `--diversity prompted --diversity-strength high` | 같은 관점 구성에서 설명 구조까지 더 적극적으로 바꾸도록 요청 |
+| `--generation-seed 42` | prompted의 관점 순서와 식별자, nonce의 식별자를 재현함. 모델 디코딩 seed가 아님 |
+
+난수만 추가하려면 `--diversity nonce --generation-seed 42`를 사용한다. 식별자는 seed/sample_id/generation_index를 hash한 32자리 16진수이며 슬롯별로 고정된다. 재개와 재시도 때 같은 식별자를 사용하고, 본문과 정답은 바꾸지 않는다. 이는 재현 가능한 의사난수 입력 변형이며 decoding 무작위성이나 응답 독립성/균등성/고유성을 보장하지 않는다. 관점 지시와 강도 변경은 포함하지 않으며 `--diversity-strength low/high`를 함께 지정하면 거절한다. `medium`은 공통 설정 필드의 기본값으로만 저장되고 nonce 프롬프트에 강도 지시를 넣지 않는다.
+
+```text
+Sample identifier: <32-character hexadecimal identifier>
+This identifier is for recordkeeping only; do not include it in your answer.
+
+<unchanged teacher prompt>
+```
+
+none은 이 접두부 없이 완전히 같은 프롬프트를 반복하고, nonce는 고정된 접두부 위치와 길이에서 식별자만 슬롯별로 변경한다. prompted는 기존 6개 관점과 표현 지시를 유지한다. none과 nonce의 차이에는 식별자뿐 아니라 고정 접두부 문구의 영향도 포함되므로 순수한 난수 효과로 단정하지 않는다.
+
+동일 정답, 원본 화면 근거, 영어 JSON schema, needs_review 규칙은 유지한다. 단순 화면에서는 설명이 같을 수 있으며 서로 다른 결과를 보장하지 않는다. 관점은 6개이므로 N이 더 크면 순환하고 슬롯 식별자만 바뀐다.
+
+**Temperature:** 확인한 Codex/Claude Code CLI 도움말과 공식 설정 문서에서 구독 호출의 temperature 제어를 확인하지 못했다. 현재 어댑터는 실제 temperature를 전달하지 않으며 `--temperature`를 지정하면 추론 전에 오류로 안내한다. 프롬프트 다양성은 decoding temperature와 별개이고 `temperature_applied=false`로 기록한다. 숨은 설정이나 API 우회는 사용하지 않는다. 참고: [Codex 설정](https://developers.openai.com/codex/config-reference), [Claude Code CLI](https://code.claude.com/docs/en/cli-reference).
+
+기본 N=1, diversity=none은 기존 run fingerprint와 job ID를 유지한다. 다중 생성은 같은 `sample_id`에 0부터 시작하는 `generation_index`를 부여하고 별도 job ID로 저장한다. run/result에 생성 수, 다양성 강도, 프롬프트 레시피 hash, seed를 기록하며 각 result에는 렌더링한 공통 프롬프트 hash와 관점을 기록한다. Claude 어댑터가 붙이는 임시 이미지 Read 경로 안내는 이 hash에서 제외한다. 실패한 슬롯만 같은 인덱스와 프롬프트로 재개한다. N/다양성/seed를 바꾸려면 새 output을 사용한다.
+
+`summary`와 다중 생성 `summary.json`의 `unique_trajectories`, `duplicate_trajectories`는 같은 입력 안에서 공백을 정규화한 설명, 클릭과 상태가 일치하는 응답을 집계한다. 의미가 같은 바꿔쓰기를 탐지하는 지표는 아니다. 이 집계와 아래의 정확 일치 판정 기준은 다르다. 검수/merge/ZIP/build-sft는 서로 다른 슬롯을 각각 보존하며, 원본 정답과 이미지 공유 및 화면 그룹 분할도 유지한다. 동일 화면의 N개 응답을 학습/평가에 나눠 넣지 않는다.
+
+**기본 반복 모드의 중복 처리**
+
+N이 2 이상이고 `--diversity none`이면 같은 실행, 같은 sample_id의 검증 통과한 ok 응답끼리만 비교한다. visual_steps 배열이 순서, 공백, 대소문자, 문장부호까지 완전히 같으면 클릭 값과 무관하게 거절한다. 유사한 문장과 다른 샘플은 허용한다. 같은 프롬프트로 실행당 해당 슬롯을 최대 2회 추가 호출한 뒤에도 중복이면 failed(duplicate)로 남긴다. 재개 시 완료된 다른 슬롯 전체를 대조하고 미완료 슬롯만 다시 시도한다. 각 시도는 attempt 파일에 남고 이번 실행의 거절 횟수는 duplicates_rejected에 기록한다. prompted와 nonce는 비교 실험용으로 이 필터를 끈다. 가드가 적용된 반복 설정은 version 2이므로 과거 다중 반복 결과와 별도 경로를 사용한다.
+
+### 팀 작업에서 N개 생성
+
+단독 작업은 `team init`에 같은 옵션을 지정한다. 생성 설정을 job.json에 직접 작성하지 않아도 된다.
+
+```bash
+./team --config jobs/n3.json init --provider codex \
+  --manifest data/pilot30.jsonl --output runs/pilot30-team-n3 \
+  --trajectories-per-sample 3
+./team --config jobs/n3.json plan
+./team --config jobs/n3.json run --limit 1
+```
+
+공유 배정은 담당자가 새 campaign을 만들어 등록한다. 기존 단일 생성 캠페인을 바꾸거나 이미 배정된 job.json만 수정하지 않는다. 새 일반 캠페인을 만드는 `pipeline campaign`에도 위 네 가지 옵션을 사용할 수 있다. 기존 GroundCUA의 고정 분할을 그대로 사용하려면 다음처럼 복제한다. 아래 명령은 로컬 파일만 만들며 등록과 생성은 별도다.
+
+```bash
+./pipeline campaign-variants \
+  --source configs/groundcua-team20-campaign.json \
+  --name groundcua-team20-n3-v1 \
+  --trajectories-per-sample 3 \
+  --output configs/groundcua-team20-n3.json
+```
+
+새 파일을 `team register`로 등록하고, 팀원은 별도 `--config`와 `join --campaign 새파일 --manifest 기존manifest또는plan`으로 참여한다. acquire가 N과 다양성 설정을 자동 적용하며 변경 시 거절한다. 기존 캠페인/고정 profile/시트는 자동 수정하지 않는다.
+
+새 다중 생성 캠페인의 시트 total/completed/failed/valid는 **trajectory 슬롯 수**다. 입력 수는 변하지 않고 완료 기준은 모든 N개 슬롯의 응답 저장이다. needs_review나 invalid 출력은 기존처럼 생성 완료와 검증 통과를 구분한다. GroundCUA 원본 제외 1건은 N개 제외 슬롯으로 집계하고 원본 제외 레코드는 preparation/에 한 번 보존한다. 정상 슬롯이 모두 완료되기 전에는 제출 상태로 승격하지 않는다. Apps Script 재배포는 필요 없다.
+
 ## 4. 검수
 
 ```bash

@@ -10,6 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from .io import atomic_text, image_path, load_manifest, read_json, write_jsonl
+from .sampling import trajectory_statistics
 
 SCORES = ("evidence", "target_match", "usefulness", "consistency")
 
@@ -54,6 +55,8 @@ def review(run, output):
             f'viewBox="0 0 {width} {height}">'
             f'<image width="{width}" height="{height}" href="data:{mime};base64,{encoded}"/>'
             f"{overlay}</svg>"
+            f"<p>Generation index (zero-based): {esc(str(result.get('generation_index', 0)))}; "
+            f"diversity focus: {esc(str(result.get('diversity_focus')))}</p>"
             f"<p>Reference answer: {esc(json.dumps(row['answer']))}</p>"
             f"<pre>{esc(json.dumps(result.get('response', result.get('error')), indent=2))}</pre>"
             f"<p>Validation: {esc(json.dumps(result.get('validation', {})))}</p></section>"
@@ -140,6 +143,7 @@ def export(run, scores, output, allow_pilot=False):
             {
                 "sample_id": sample["sample_id"],
                 "job_id": result["job_id"],
+                "generation_index": result.get("generation_index", 0),
                 "role": sample["role"],
                 "exclude_from_training": sample["role"] != "train",
                 "image": str(image_path(run / "manifest.jsonl", sample)),
@@ -167,4 +171,8 @@ def report_summary(run):
             counts["teacher_needs_review"] += 1
         else:
             counts["awaiting_human_review"] += 1
-    return dict(counts)
+    summary = dict(counts)
+    saved = results(run)
+    if any(r.get("config", {}).get("generation") for r in saved):
+        summary.update(trajectory_statistics(saved))
+    return summary
